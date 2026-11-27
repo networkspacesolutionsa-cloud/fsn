@@ -104,6 +104,8 @@ export interface Payment {
   status: 'pending' | 'paid' | 'cancelled' | 'refunded';
   tamara_order_id: string | null;
   tamara_status: string | null;
+  /** Which provider took the money (supabase/tuwaiqpay.sql) */
+  paid_via: 'tamara' | 'tuwaiqpay' | null;
 }
 
 interface BookingRow {
@@ -200,8 +202,10 @@ export const syncOrder = async (db: SupabaseClient, orderId: string) => {
   // Not one of ours (e.g. an order made another way on the same Tamara account)
   if (!payment) return null;
 
-  // Another attempt for this payment already went through: leave this one unauthorised so it expires
-  if (payment.status === 'paid' && payment.tamara_order_id !== order.order_id) return payment;
+  // Already paid (another Tamara attempt, or by card with TuwaiqPay): leave this one unauthorised so it expires
+  if (payment.status === 'paid' && (payment.paid_via === 'tuwaiqpay' || payment.tamara_order_id !== order.order_id)) {
+    return payment;
+  }
 
   if (order.status === 'approved') {
     if (Number(order.total_amount.amount) !== Number(payment.amount) || order.total_amount.currency !== CURRENCY) {
@@ -232,6 +236,7 @@ export const syncOrder = async (db: SupabaseClient, orderId: string) => {
   };
   if (PAID.includes(order.status) && payment.status !== 'paid') {
     update.status = 'paid';
+    update.paid_via = 'tamara';
     update.paid_at = new Date().toISOString();
   } else if (order.status === 'fully_refunded') {
     update.status = 'refunded';

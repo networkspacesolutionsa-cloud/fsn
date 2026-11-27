@@ -3,7 +3,7 @@ import { Copy, MapPin, Phone, RefreshCw, Trash2 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { Button, LoadingBlock, PanelHeader } from './ui';
 import { BookingPayments } from './BookingPayments';
-import type { Payment } from '../lib/tamara';
+import { PROVIDER_LABEL, type Payment } from '../lib/tamara';
 
 export interface Booking {
   id: string;
@@ -127,9 +127,14 @@ export const BookingsPanel: React.FC<{ onNewCount: (n: number) => void }> = ({ o
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  {payments.some((p) => p.booking_id === b.id && p.status === 'paid') && (
-                    <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-600 text-white">مدفوع عبر تمارا</span>
-                  )}
+                  {(() => {
+                    const paid = payments.find((p) => p.booking_id === b.id && p.status === 'paid');
+                    return paid ? (
+                      <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-600 text-white">
+                        مدفوع{paid.paid_via ? ` عبر ${PROVIDER_LABEL[paid.paid_via]}` : ''}
+                      </span>
+                    ) : null;
+                  })()}
                   <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${STATUS[b.status].className}`}>
                     {STATUS[b.status].label}
                   </span>

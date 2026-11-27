@@ -1,9 +1,11 @@
-// POST { action, ... } — everything the website and control panel need from Tamara:
-//   booking  { ref }                       visitor: pay a fixed-price service right after booking → { url }
-//   custom   { name, phone, amount, ref?, note? }  visitor: /pay page, pay a quoted amount → { url }
+// POST { action, ... } — everything the website and control panel need for online payments.
+// (Named after Tamara, the first provider; it also starts TuwaiqPay card payments.)
+//   booking  { ref, provider? }            visitor: pay a fixed-price service right after booking → { url }
+//   custom   { name, phone, amount, ref?, note?, provider? }  visitor: /pay page, pay a quoted amount → { url }
 //   link     { bookingId, amount, note? }  admin:   create a payment link for a quoted job → { payment, payUrl }
 //   info     { id, sync? }                 /pay page: amount and status (sync = re-check with Tamara)
-//   start    { id }                        /pay page: open a fresh Tamara checkout → { url }
+//   start    { id, provider? }             /pay page: open a checkout → { url }
+// provider: 'tamara' (instalments, the default) or 'tuwaiqpay' (mada / Visa / Mastercard / Apple Pay)
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
 import {
   MAX_AMOUNT,
@@ -18,6 +20,14 @@ import {
   startCheckout,
   syncOrder,
 } from '../_shared/tamara.ts';
+import { TuwaiqPayError, startTuwaiqPayCheckout } from '../_shared/tuwaiqpay.ts';
+import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.49.4';
+
+type Provider = 'tamara' | 'tuwaiqpay';
+const providerOf = (value: unknown): Provider => (value === 'tuwaiqpay' ? 'tuwaiqpay' : 'tamara');
+
+const checkout = (db: SupabaseClient, payment: Payment, provider: Provider) =>
+  provider === 'tuwaiqpay' ? startTuwaiqPayCheckout(db, payment) : startCheckout(db, payment);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -56,6 +66,7 @@ const publicView = (p: Payment) => ({
   description: p.description,
   ref: p.booking_ref,
   lastAttempt: p.tamara_status,
+  paidVia: p.paid_via,
 });
 
 Deno.serve(async (req) => {
@@ -69,6 +80,7 @@ Deno.serve(async (req) => {
     return json({ error: 'bad_request' }, 400);
   }
   const db = adminDb();
+  const provider = providerOf(body.provider);
 
   try {
     switch (body.action) {
@@ -114,7 +126,7 @@ Deno.serve(async (req) => {
           if (inserted.error) throw inserted.error;
           payment = inserted.data;
         }
-        return json({ url: await startCheckout(db, payment), id: payment.id });
+        return json({ url: await checkout(db, payment, provider), id: payment.id });
       }
 
       case 'custom': {
@@ -150,7 +162,7 @@ Deno.serve(async (req) => {
               name,
               phone,
               department: 'دفع إلكتروني',
-              service: note || 'دفعة عبر تمارا',
+              service: note || (provider === 'tuwaiqpay' ? 'دفعة بالبطاقة' : 'دفعة عبر تمارا'),
               notes: `دفع عبر صفحة الدفع بالموقع: ${amount} ريال${ref ? ` — رقم الطلب الذي كتبه العميل: ${ref}` : ''}`,
             })
             .select('id, ref, service')
@@ -171,7 +183,7 @@ Deno.serve(async (req) => {
           .select('*')
           .single<Payment>();
         if (error) throw error;
-        return json({ url: await startCheckout(db, payment), id: payment.id });
+        return json({ url: await checkout(db, payment, provider), id: payment.id });
       }
 
       case 'link': {
@@ -213,7 +225,7 @@ Deno.serve(async (req) => {
         }
 
         if (payment.status !== 'pending') return json({ ...publicView(payment), error: 'not_pending' }, 409);
-        return json({ url: await startCheckout(db, payment) });
+        return json({ url: await checkout(db, payment, provider) });
       }
 
       default:
@@ -223,6 +235,10 @@ Deno.serve(async (req) => {
     if (err instanceof TamaraError) {
       console.error(err.message, JSON.stringify(err.body));
       return json({ error: 'tamara_error', detail: err.body }, 502);
+    }
+    if (err instanceof TuwaiqPayError) {
+      console.error(err.message, JSON.stringify(err.body));
+      return json({ error: 'tuwaiqpay_error', detail: err.body }, 502);
     }
     console.error(err);
     return json({ error: 'server_error' }, 500);

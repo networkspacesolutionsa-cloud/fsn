@@ -5,7 +5,7 @@ import { useContent, whatsappUrl } from '../content/ContentContext';
 import { supabase } from '../lib/supabase';
 import { normalizeSaudiPhone, formatSaudiPhone, SAUDI_PHONE_ERROR } from '../lib/phone';
 import { onlinePriceOf } from '../content/pricing';
-import { callTamara, formatSar } from '../lib/tamara';
+import { PayProvider, callTamara, formatSar } from '../lib/tamara';
 
 interface BookingFormProps {
   initialService?: string;
@@ -23,7 +23,8 @@ export const BookingForm: React.FC<BookingFormProps> = ({ initialService = '', i
   const [city, setCity] = useState('الرياض');
   const [serviceLocation, setServiceLocation] = useState('');
   const [notes, setNotes] = useState('');
-  const [payWithTamara, setPayWithTamara] = useState(false);
+  // 'later': pay after the service · otherwise pay online right after booking
+  const [payMethod, setPayMethod] = useState<'later' | PayProvider>('later');
   const [paymentError, setPaymentError] = useState('');
 
   const [isLocating, setIsLocating] = useState(false);
@@ -123,15 +124,15 @@ export const BookingForm: React.FC<BookingFormProps> = ({ initialService = '', i
 
     setBookingRef(generatedRef);
 
-    // Fixed-price service + "pay now": go straight to Tamara. The amount is set by the server.
-    if (supabase && onlinePrice && payWithTamara) {
+    // Fixed-price service + "pay now": go straight to the payment page. The amount is set by the server.
+    if (supabase && onlinePrice && payMethod !== 'later') {
       try {
-        const { url } = await callTamara<{ url: string }>({ action: 'booking', ref: generatedRef });
+        const { url } = await callTamara<{ url: string }>({ action: 'booking', ref: generatedRef, provider: payMethod });
         window.location.href = url;
         return;
       } catch (err) {
-        console.error('Tamara checkout failed:', err);
-        setPaymentError('تم استلام طلبك، لكن تعذر فتح صفحة الدفع عبر تمارا الآن. سنرسل لك رابط الدفع عبر واتساب، أو يمكنك الدفع بعد تنفيذ الخدمة.');
+        console.error('Checkout failed:', err);
+        setPaymentError('تم استلام طلبك، لكن تعذر فتح صفحة الدفع الآن. سنرسل لك رابط الدفع عبر واتساب، أو يمكنك الدفع بعد تنفيذ الخدمة.');
       }
     }
 
@@ -171,7 +172,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({ initialService = '', i
     setNotes('');
     setLocationSuccess(false);
     setErrorMessage('');
-    setPayWithTamara(false);
+    setPayMethod('later');
     setPaymentError('');
   };
 
@@ -243,7 +244,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({ initialService = '', i
                 className="mt-3 w-full py-3 px-4 rounded-xl border border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/40 font-bold text-sm flex items-center justify-center gap-2 transition"
               >
                 <CreditCard className="w-4 h-4" />
-                <span>ادفع عبر تمارا بعد الاتفاق على السعر</span>
+                <span>ادفع إلكترونيًا بعد الاتفاق على السعر</span>
               </a>
             )}
           </div>
@@ -515,23 +516,28 @@ export const BookingForm: React.FC<BookingFormProps> = ({ initialService = '', i
                     <legend className="block text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 mb-1.5 text-right">
                       طريقة الدفع
                     </legend>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {[
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      {([
                         {
-                          value: false,
+                          value: 'later',
                           title: 'الدفع بعد تنفيذ الخدمة',
                           note: 'نؤكد الموعد معك أولًا، وتدفع عند الانتهاء.',
                         },
                         {
-                          value: true,
-                          title: `ادفع الآن عبر تمارا (${formatSar(onlinePrice)})`,
-                          note: 'قسّمها على دفعات بدون فوائد، وتنتقل لصفحة تمارا بعد إرسال الطلب.',
+                          value: 'tuwaiqpay',
+                          title: `ادفع الآن بالبطاقة (${formatSar(onlinePrice)})`,
+                          note: 'مدى أو فيزا أو ماستركارد أو Apple Pay، وتنتقل لصفحة الدفع بعد إرسال الطلب.',
                         },
-                      ].map((option) => (
+                        {
+                          value: 'tamara',
+                          title: `قسّمها عبر تمارا (${formatSar(onlinePrice)})`,
+                          note: 'على دفعات بدون فوائد، وتنتقل لصفحة تمارا بعد إرسال الطلب.',
+                        },
+                      ] as const).map((option) => (
                         <label
                           key={String(option.value)}
                           className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition text-right ${
-                            payWithTamara === option.value
+                            payMethod === option.value
                               ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/40 ring-2 ring-blue-600/20'
                               : 'border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/60'
                           }`}
@@ -539,8 +545,8 @@ export const BookingForm: React.FC<BookingFormProps> = ({ initialService = '', i
                           <input
                             type="radio"
                             name="payment"
-                            checked={payWithTamara === option.value}
-                            onChange={() => setPayWithTamara(option.value)}
+                            checked={payMethod === option.value}
+                            onChange={() => setPayMethod(option.value)}
                             className="mt-1 accent-blue-600"
                           />
                           <span>
@@ -563,12 +569,16 @@ export const BookingForm: React.FC<BookingFormProps> = ({ initialService = '', i
                     {loading ? (
                       <>
                         <Loader2 className="w-5 h-5 animate-spin" />
-                        <span>{onlinePrice && payWithTamara ? 'جاري تحويلك إلى تمارا...' : 'جاري إرسال طلبك...'}</span>
+                        <span>{onlinePrice && payMethod !== 'later' ? 'جاري تحويلك لصفحة الدفع...' : 'جاري إرسال طلبك...'}</span>
                       </>
                     ) : (
                       <>
-                        {onlinePrice && payWithTamara ? <CreditCard className="w-4 h-4" /> : <Send className="w-4 h-4" />}
-                        <span>{onlinePrice && payWithTamara ? 'إرسال الطلب والدفع عبر تمارا' : 'إرسال طلب الحجز'}</span>
+                        {onlinePrice && payMethod !== 'later' ? <CreditCard className="w-4 h-4" /> : <Send className="w-4 h-4" />}
+                        <span>
+                          {onlinePrice && payMethod !== 'later'
+                            ? `إرسال الطلب والدفع ${payMethod === 'tamara' ? 'عبر تمارا' : 'بالبطاقة'}`
+                            : 'إرسال طلب الحجز'}
+                        </span>
                       </>
                     )}
                   </button>

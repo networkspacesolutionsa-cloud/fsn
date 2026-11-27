@@ -14,7 +14,16 @@ export interface Payment {
   tamara_order_id: string | null;
   tamara_status: string | null;
   paid_at: string | null;
+  paid_via: PayProvider | null;
 }
+
+/** tamara: instalments · tuwaiqpay: mada, Visa, Mastercard, Amex, Apple Pay */
+export type PayProvider = 'tamara' | 'tuwaiqpay';
+
+export const PROVIDER_LABEL: Record<PayProvider, string> = {
+  tamara: 'تمارا',
+  tuwaiqpay: 'البطاقة (طويق باي)',
+};
 
 /** What the /pay page is allowed to see about a payment */
 export interface PublicPayment {
@@ -24,12 +33,13 @@ export interface PublicPayment {
   description: string;
   ref: string | null;
   lastAttempt: string | null;
+  paidVia: PayProvider | null;
   error?: string;
 }
 
 /**
- * Calls the tamara-checkout edge function. The merchant key lives only there, so the browser
- * never talks to Tamara's API directly.
+ * Calls the tamara-checkout edge function, which handles both Tamara and TuwaiqPay. The merchant
+ * keys live only there, so the browser never talks to the payment providers' APIs directly.
  */
 export const callTamara = async <T>(body: Record<string, unknown>): Promise<T> => {
   if (!supabase) throw new Error('Supabase is not configured');

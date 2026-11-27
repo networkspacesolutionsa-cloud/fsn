@@ -254,7 +254,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activeTab, onTabChange, onOpenBo
               <MessageCircle className="w-5 h-5 text-emerald-400" />
             </button>
 
-            {/* Tamara payment page (customer enters the amount they were quoted) */}
+            {/* Payment page: card (TuwaiqPay) or Tamara, for the amount the customer was quoted */}
             <a
               href="/pay/"
               className="px-4 py-2.5 rounded-lg border border-blue-500/60 text-blue-300 hover:bg-blue-500/10 text-xs sm:text-sm font-bold transition-all duration-200 whitespace-nowrap flex items-center gap-1.5"
@@ -409,7 +409,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activeTab, onTabChange, onOpenBo
                 className="w-full py-2.5 rounded-lg border border-blue-500/60 text-blue-300 hover:bg-blue-500/10 font-bold text-sm flex items-center justify-center gap-2"
               >
                 <CreditCard className="w-4 h-4" />
-                <span>ادفع الآن عبر تمارا</span>
+                <span>ادفع الآن</span>
               </a>
 
               <button

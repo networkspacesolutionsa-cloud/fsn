@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Check, Copy, CreditCard, Link2, MessageCircle, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { Payment, callTamara, formatSar } from '../lib/tamara';
+import { Payment, PROVIDER_LABEL, callTamara, formatSar } from '../lib/tamara';
 import { Button } from './ui';
 
 const STATUS: Record<Payment['status'], { label: string; className: string }> = {
@@ -32,7 +32,7 @@ interface Props {
   onChange: (payment: Payment) => void;
 }
 
-/** Tamara payments of one booking: their status, and payment links for quoted jobs */
+/** Online payments of one booking (TuwaiqPay or Tamara): their status, and payment links for quoted jobs */
 export const BookingPayments: React.FC<Props> = ({ booking, payments, onChange }) => {
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState('');
@@ -51,7 +51,7 @@ export const BookingPayments: React.FC<Props> = ({ booking, payments, onChange }
     const text = `مرحبًا ${booking.name}،
 شكرًا لاختيارك فضاء الشبكات.${booking.ref ? `\nرقم الطلب: ${booking.ref}` : ''}
 المبلغ: ${formatSar(Number(p.amount))} (${p.description})
-يمكنك الدفع وتقسيمه على دفعات بدون فوائد عبر تمارا من هذا الرابط:
+يمكنك الدفع بمدى أو البطاقة أو Apple Pay، أو تقسيمه على دفعات بدون فوائد عبر تمارا، من هذا الرابط:
 ${payUrl(p)}`;
     window.open(`https://wa.me/${booking.phone.replace(/\D/g, '')}?text=${encodeURIComponent(text)}`, '_blank');
   };
@@ -90,7 +90,7 @@ ${payUrl(p)}`;
     <div className="rounded-xl border border-slate-200 p-3 space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-          <CreditCard className="w-3.5 h-3.5 text-blue-600" /> الدفع عبر تمارا
+          <CreditCard className="w-3.5 h-3.5 text-blue-600" /> الدفع الإلكتروني
         </span>
         {!open && (
           <button
@@ -115,7 +115,10 @@ ${payUrl(p)}`;
             {p.description} · {p.source === 'online' ? 'دفع من العميل' : 'رابط دفع'}
           </p>
           {p.status === 'paid' && p.paid_at && (
-            <p className="text-emerald-700">دُفع في {new Date(p.paid_at).toLocaleString('ar', { dateStyle: 'medium', timeStyle: 'short' })}</p>
+            <p className="text-emerald-700">
+              دُفع{p.paid_via ? ` عبر ${PROVIDER_LABEL[p.paid_via]}` : ''} في{' '}
+              {new Date(p.paid_at).toLocaleString('ar', { dateStyle: 'medium', timeStyle: 'short' })}
+            </p>
           )}
           {p.status === 'pending' && p.tamara_status && LAST_ATTEMPT[p.tamara_status] && (
             <p className="text-slate-500">{LAST_ATTEMPT[p.tamara_status]}</p>

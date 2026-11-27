@@ -31,7 +31,7 @@ export const renderHead = (route: Route, content: SiteContent, siteUrl: string) 
         : route.page === 'admin'
           ? { title: `لوحة التحكم | ${BRAND_NAME}`, description: '' }
           : route.page === 'pay'
-            ? { title: `الدفع عبر تمارا | ${BRAND_NAME}`, description: '' }
+            ? { title: `الدفع الإلكتروني | ${BRAND_NAME}`, description: '' }
           : NOT_FOUND_SEO;
   const path = canonicalPath(route);
   const tags = [`<title>${escapeAttr(seo.title)}</title>`];

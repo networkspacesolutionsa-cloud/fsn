@@ -3,28 +3,31 @@ import { AlertCircle, CheckCircle, CreditCard, Loader2, MessageCircle, XCircle }
 import { Navbar } from '../components/Navbar';
 import { Footer } from '../components/Footer';
 import { useContent, whatsappUrl } from '../content/ContentContext';
-import { PublicPayment, callTamara, formatSar } from '../lib/tamara';
+import { PayProvider, PROVIDER_LABEL, PublicPayment, callTamara, formatSar } from '../lib/tamara';
 import { normalizeSaudiPhone, SAUDI_PHONE_ERROR } from '../lib/phone';
 
 const openBooking = () => window.location.assign('/#booking');
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * /pay/ — the Tamara payment page. Without an id it is a form where the customer enters the amount
- * they were quoted (optionally prefilled with ?ref=&amount=&note=). With ?id=<payment id> it shows that
- * payment: a link from the control panel, or where Tamara sends the customer back
- * (&result=success|failure|cancel). Rendered in the browser only, never indexed.
+ * /pay/ — the online payment page: by card with TuwaiqPay, or in instalments with Tamara. Without an id
+ * it is a form where the customer enters the amount they were quoted (optionally prefilled with
+ * ?ref=&amount=&note=). With ?id=<payment id> it shows that payment: a link from the control panel, or
+ * where the provider sends the customer back (&result=success|failure|cancel, &via=tuwaiqpay for card
+ * payments). Rendered in the browser only, never indexed.
  */
 export const PayPage: React.FC = () => {
   const { contact } = useContent();
   const params = new URLSearchParams(window.location.search);
   const id = params.get('id') ?? '';
   const result = params.get('result');
+  // Card payments are confirmed by TuwaiqPay's webhook; only Tamara orders can be re-checked from here
+  const sync = Boolean(result) && params.get('via') !== 'tuwaiqpay';
 
   const [payment, setPayment] = useState<PublicPayment | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'not-found' | 'error'>('loading');
   const [confirming, setConfirming] = useState(false);
-  const [redirecting, setRedirecting] = useState(false);
+  const [redirecting, setRedirecting] = useState<PayProvider | null>(null);
   const [startError, setStartError] = useState('');
 
   useEffect(() => {
@@ -32,16 +35,16 @@ export const PayPage: React.FC = () => {
     let cancelled = false;
     (async () => {
       try {
-        let p = await callTamara<PublicPayment>({ action: 'info', id, sync: Boolean(result) });
+        let p = await callTamara<PublicPayment>({ action: 'info', id, sync });
         if (cancelled) return;
         setPayment(p);
         setState('ready');
-        // Back from Tamara: the confirmation can take a few seconds to land
+        // Back from the payment page: the confirmation can take a few seconds to land
         if (result === 'success' && p.status === 'pending') {
           setConfirming(true);
           for (let i = 0; i < 5 && p.status === 'pending' && !cancelled; i++) {
             await wait(2500);
-            p = await callTamara<PublicPayment>({ action: 'info', id, sync: true });
+            p = await callTamara<PublicPayment>({ action: 'info', id, sync });
             if (!cancelled) setPayment(p);
           }
           if (!cancelled) setConfirming(false);
@@ -54,17 +57,17 @@ export const PayPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [id, result]);
+  }, [id, result, sync]);
 
-  const pay = async () => {
+  const pay = async (provider: PayProvider) => {
     setStartError('');
-    setRedirecting(true);
+    setRedirecting(provider);
     try {
-      const { url } = await callTamara<{ url: string }>({ action: 'start', id });
+      const { url } = await callTamara<{ url: string }>({ action: 'start', id, provider });
       window.location.href = url;
     } catch {
-      setRedirecting(false);
-      setStartError('تعذر فتح صفحة الدفع عبر تمارا الآن. حاول مرة أخرى بعد قليل أو تواصل معنا عبر واتساب.');
+      setRedirecting(null);
+      setStartError('تعذر فتح صفحة الدفع الآن. حاول مرة أخرى بعد قليل، أو جرّب طريقة الدفع الأخرى، أو تواصل معنا عبر واتساب.');
     }
   };
 
@@ -97,7 +100,7 @@ export const PayPage: React.FC = () => {
         icon={<CheckCircle className="w-10 h-10" />}
         tone="green"
         title="تم الدفع بنجاح"
-        text={`شكرًا لك! وصلنا دفع ${formatSar(payment.amount)} عبر تمارا${payment.ref ? ` لطلب ${payment.ref}` : ''}، وسيتواصل معك فريق فضاء الشبكات لتأكيد الموعد.`}
+        text={`شكرًا لك! وصلنا دفع ${formatSar(payment.amount)}${payment.paidVia ? ` عبر ${PROVIDER_LABEL[payment.paidVia]}` : ''}${payment.ref ? ` لطلب ${payment.ref}` : ''}، وسيتواصل معك فريق فضاء الشبكات لتأكيد الموعد.`}
       />
     );
   } else if (payment.status !== 'pending') {
@@ -115,7 +118,7 @@ export const PayPage: React.FC = () => {
       : result === 'cancel'
         ? 'ألغيت عملية الدفع. يمكنك المحاولة مرة أخرى متى شئت.'
         : result === 'failure' || payment.lastAttempt === 'declined'
-          ? 'لم تكتمل عملية الدفع عبر تمارا. يمكنك المحاولة مرة أخرى، أو التواصل معنا لطريقة دفع أخرى.'
+          ? 'لم تكتمل عملية الدفع عبر تمارا. يمكنك المحاولة مرة أخرى، أو الدفع بالبطاقة.'
           : result === 'success'
             ? 'لم يصلنا تأكيد الدفع بعد. إذا أكملت الدفع فسيظهر التأكيد خلال دقائق، ولا داعي للدفع مرة أخرى.'
             : null;
@@ -129,13 +132,13 @@ export const PayPage: React.FC = () => {
           <p className="text-4xl font-black text-slate-900 dark:text-white mt-4" dir="rtl">
             {formatSar(payment.amount)}
           </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">قسّمها على دفعات بدون فوائد عبر تمارا</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">ادفع بمدى أو البطاقة الائتمانية أو Apple Pay، أو قسّمها على دفعات عبر تمارا</p>
         </div>
 
         {confirming && (
           <div className="mb-4 p-3 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60 text-blue-800 dark:text-blue-200 text-xs flex items-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin flex-shrink-0" />
-            <span>جارٍ تأكيد الدفع مع تمارا...</span>
+            <span>جارٍ تأكيد الدفع...</span>
           </div>
         )}
         {(notice || startError) && (
@@ -145,15 +148,26 @@ export const PayPage: React.FC = () => {
           </div>
         )}
 
-        <button
-          type="button"
-          onClick={pay}
-          disabled={redirecting || confirming}
-          className="w-full py-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold shadow-lg shadow-blue-600/30 transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
-        >
-          {redirecting ? <Loader2 className="w-5 h-5 animate-spin" /> : <CreditCard className="w-5 h-5" />}
-          <span>{redirecting ? 'جاري تحويلك إلى تمارا...' : 'ادفع عبر تمارا'}</span>
-        </button>
+        <div className="space-y-3">
+          <button
+            type="button"
+            onClick={() => pay('tuwaiqpay')}
+            disabled={Boolean(redirecting) || confirming}
+            className="w-full py-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold shadow-lg shadow-blue-600/30 transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
+          >
+            {redirecting === 'tuwaiqpay' ? <Loader2 className="w-5 h-5 animate-spin" /> : <CreditCard className="w-5 h-5" />}
+            <span>{redirecting === 'tuwaiqpay' ? 'جاري تحويلك لصفحة الدفع...' : 'ادفع بمدى أو البطاقة أو Apple Pay'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => pay('tamara')}
+            disabled={Boolean(redirecting) || confirming}
+            className="w-full py-3.5 rounded-xl border-2 border-blue-600 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/40 font-bold transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
+          >
+            {redirecting === 'tamara' && <Loader2 className="w-5 h-5 animate-spin" />}
+            <span>{redirecting === 'tamara' ? 'جاري تحويلك إلى تمارا...' : 'قسّمها على دفعات عبر تمارا'}</span>
+          </button>
+        </div>
       </>
     );
   }
@@ -202,6 +216,11 @@ const ERRORS: Record<string, string> = {
   bad_amount: 'المبلغ يجب أن يكون بين 1 و 100,000 ريال.',
 };
 
+const PROVIDER_OPTIONS: { value: PayProvider; title: string; note: string }[] = [
+  { value: 'tuwaiqpay', title: 'مدى / البطاقة / Apple Pay', note: 'ادفع المبلغ كاملًا بأمان عبر طويق باي.' },
+  { value: 'tamara', title: 'قسّمها عبر تمارا', note: 'على دفعات بدون فوائد.' },
+];
+
 const inputClass =
   'w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-sm focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 outline-none transition text-right';
 
@@ -215,13 +234,14 @@ const Label: React.FC<{ text: string; required?: boolean; children: React.ReactN
   </label>
 );
 
-/** The customer enters who they are and the amount they were quoted, then goes to Tamara */
+/** The customer enters who they are and the amount they were quoted, then goes to TuwaiqPay or Tamara */
 const PayForm: React.FC<{ params: URLSearchParams }> = ({ params }) => {
   const [name, setName] = useState(params.get('name') ?? '');
   const [phone, setPhone] = useState(params.get('phone') ?? '');
   const [amount, setAmount] = useState(params.get('amount') ?? '');
   const [ref, setRef] = useState(params.get('ref') ?? '');
   const [note, setNote] = useState(params.get('note') ?? '');
+  const [provider, setProvider] = useState<PayProvider>('tuwaiqpay');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -243,11 +263,12 @@ const PayForm: React.FC<{ params: URLSearchParams }> = ({ params }) => {
         amount: Math.round(value * 100) / 100,
         ref: ref.trim(),
         note: note.trim(),
+        provider,
       });
       window.location.href = url;
     } catch (err) {
       setLoading(false);
-      setError(ERRORS[(err as Error).message] ?? 'تعذر فتح صفحة الدفع عبر تمارا الآن. حاول مرة أخرى بعد قليل أو تواصل معنا عبر واتساب.');
+      setError(ERRORS[(err as Error).message] ?? 'تعذر فتح صفحة الدفع الآن. حاول مرة أخرى بعد قليل، أو جرّب طريقة الدفع الأخرى، أو تواصل معنا عبر واتساب.');
     }
   };
 
@@ -257,9 +278,9 @@ const PayForm: React.FC<{ params: URLSearchParams }> = ({ params }) => {
         <div className="w-14 h-14 mx-auto rounded-2xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center mb-3">
           <CreditCard className="w-7 h-7" />
         </div>
-        <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">الدفع عبر تمارا</h1>
+        <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">الدفع الإلكتروني</h1>
         <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-          ادفع قيمة خدمتك وقسّمها على دفعات بدون فوائد
+          ادفع قيمة خدمتك بمدى أو البطاقة أو Apple Pay، أو قسّمها على دفعات عبر تمارا
         </p>
       </div>
 
@@ -297,6 +318,34 @@ const PayForm: React.FC<{ params: URLSearchParams }> = ({ params }) => {
         </Label>
       </div>
 
+      <fieldset>
+        <legend className="block text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 mb-1.5">طريقة الدفع</legend>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {PROVIDER_OPTIONS.map((option) => (
+            <label
+              key={option.value}
+              className={`flex items-start gap-2 p-3 rounded-xl border cursor-pointer transition ${
+                provider === option.value
+                  ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/40 ring-2 ring-blue-600/20'
+                  : 'border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+              }`}
+            >
+              <input
+                type="radio"
+                name="provider"
+                checked={provider === option.value}
+                onChange={() => setProvider(option.value)}
+                className="mt-1 accent-blue-600"
+              />
+              <span>
+                <span className="block text-sm font-bold text-slate-900 dark:text-white">{option.title}</span>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{option.note}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
       {error && (
         <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 text-red-700 dark:text-red-300 text-xs flex items-start gap-2">
           <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
@@ -310,7 +359,11 @@ const PayForm: React.FC<{ params: URLSearchParams }> = ({ params }) => {
         className="w-full py-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold shadow-lg shadow-blue-600/30 transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
       >
         {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <CreditCard className="w-5 h-5" />}
-        <span>{loading ? 'جاري تحويلك إلى تمارا...' : valid ? `ادفع ${formatSar(value)} عبر تمارا` : 'ادفع عبر تمارا'}</span>
+        <span>
+          {loading
+            ? 'جاري تحويلك لصفحة الدفع...'
+            : `ادفع${valid ? ` ${formatSar(value)}` : ''} ${provider === 'tamara' ? 'عبر تمارا' : 'بالبطاقة'}`}
+        </span>
       </button>
     </form>
   );

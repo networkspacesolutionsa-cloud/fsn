@@ -41,7 +41,7 @@ const ItemEditor: React.FC<{ item: ServiceItem; onChange: (item: ServiceItem) =>
       />
       <div className="md:col-span-2">
         <Field
-          label="سعر الدفع عبر تمارا عند الحجز (ريال، اختياري)"
+          label="سعر الدفع الإلكتروني عند الحجز (ريال، اختياري)"
           type="number"
           dir="ltr"
           value={typeof item.onlinePrice === 'number' ? String(item.onlinePrice) : ''}
