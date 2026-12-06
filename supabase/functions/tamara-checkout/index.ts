@@ -1,11 +1,12 @@
 // POST { action, ... } — everything the website and control panel need for online payments.
 // (Named after Tamara, the first provider; it also starts TuwaiqPay card payments.)
-//   booking  { ref, provider? }            visitor: pay a fixed-price service right after booking → { url }
-//   custom   { name, phone, amount, ref?, note?, provider? }  visitor: /pay page, pay a quoted amount → { url }
+//   booking  { ref, provider?, email? }    visitor: pay a fixed-price service right after booking → { url }
+//   custom   { name, phone, amount, ref?, note?, provider?, email? }  visitor: /pay page, pay a quoted amount → { url }
 //   link     { bookingId, amount, note? }  admin:   create a payment link for a quoted job → { payment, payUrl }
-//   info     { id, sync? }                 /pay page: amount and status (sync = re-check with Tamara)
-//   start    { id, provider? }             /pay page: open a checkout → { url }
-// provider: 'tamara' (instalments, the default) or 'tuwaiqpay' (mada / Visa / Mastercard / Apple Pay)
+//   info     { id, sync?, via? }           /pay page: amount and status (sync = re-check with Tamara, or Tabby when via=tabby)
+//   start    { id, provider?, email? }     /pay page: open a checkout → { url }
+// provider: 'tamara' (instalments, the default), 'tuwaiqpay' (mada / Visa / Mastercard / Apple Pay) or
+// 'tabby' (pay later in 4; needs the customer's email). A Tabby decline answers 422 { error: 'tabby_rejected', reason }.
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
 import {
   MAX_AMOUNT,
@@ -21,13 +22,28 @@ import {
   syncOrder,
 } from '../_shared/tamara.ts';
 import { TuwaiqPayError, startTuwaiqPayCheckout } from '../_shared/tuwaiqpay.ts';
+import { EMAIL, TabbyError, TabbyRejected, startTabbyCheckout, syncTabbySessions } from '../_shared/tabby.ts';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.49.4';
 
-type Provider = 'tamara' | 'tuwaiqpay';
-const providerOf = (value: unknown): Provider => (value === 'tuwaiqpay' ? 'tuwaiqpay' : 'tamara');
+type Provider = 'tamara' | 'tuwaiqpay' | 'tabby';
+const providerOf = (value: unknown): Provider => (value === 'tuwaiqpay' || value === 'tabby' ? value : 'tamara');
 
-const checkout = (db: SupabaseClient, payment: Payment, provider: Provider) =>
-  provider === 'tuwaiqpay' ? startTuwaiqPayCheckout(db, payment) : startCheckout(db, payment);
+const checkout = (db: SupabaseClient, payment: Payment, provider: Provider, email: string) =>
+  provider === 'tuwaiqpay'
+    ? startTuwaiqPayCheckout(db, payment)
+    : provider === 'tabby'
+      ? startTabbyCheckout(db, payment, email)
+      : startCheckout(db, payment);
+
+/** { url, id } — or, when Tabby declines, 422 with the payment id so the customer can pick another method */
+const checkoutResponse = async (db: SupabaseClient, payment: Payment, provider: Provider, email: string) => {
+  try {
+    return json({ url: await checkout(db, payment, provider, email), id: payment.id });
+  } catch (err) {
+    if (err instanceof TabbyRejected) return json({ error: 'tabby_rejected', reason: err.reason, id: payment.id }, 422);
+    throw err;
+  }
+};
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -81,6 +97,11 @@ Deno.serve(async (req) => {
   }
   const db = adminDb();
   const provider = providerOf(body.provider);
+  const email = String(body.email ?? '').trim().slice(0, 120);
+  // Tabby needs the buyer's email; the site only asks for it when Tabby is chosen
+  if (provider === 'tabby' && ['booking', 'custom', 'start'].includes(String(body.action)) && !EMAIL.test(email)) {
+    return json({ error: 'bad_email' }, 400);
+  }
 
   try {
     switch (body.action) {
@@ -126,7 +147,7 @@ Deno.serve(async (req) => {
           if (inserted.error) throw inserted.error;
           payment = inserted.data;
         }
-        return json({ url: await checkout(db, payment, provider), id: payment.id });
+        return checkoutResponse(db, payment, provider, email);
       }
 
       case 'custom': {
@@ -162,7 +183,7 @@ Deno.serve(async (req) => {
               name,
               phone,
               department: 'دفع إلكتروني',
-              service: note || (provider === 'tuwaiqpay' ? 'دفعة بالبطاقة' : 'دفعة عبر تمارا'),
+              service: note || (provider === 'tuwaiqpay' ? 'دفعة بالبطاقة' : provider === 'tabby' ? 'دفعة عبر تابي' : 'دفعة عبر تمارا'),
               notes: `دفع عبر صفحة الدفع بالموقع: ${amount} ريال${ref ? ` — رقم الطلب الذي كتبه العميل: ${ref}` : ''}`,
             })
             .select('id, ref, service')
@@ -183,7 +204,7 @@ Deno.serve(async (req) => {
           .select('*')
           .single<Payment>();
         if (error) throw error;
-        return json({ url: await checkout(db, payment, provider), id: payment.id });
+        return checkoutResponse(db, payment, provider, email);
       }
 
       case 'link': {
@@ -214,7 +235,12 @@ Deno.serve(async (req) => {
         if (!payment) return json({ error: 'not_found' }, 404);
 
         if (body.action === 'info') {
-          if (body.sync && payment.tamara_order_id && payment.status === 'pending') {
+          if (body.sync && body.via === 'tabby' && payment.status === 'pending') {
+            await syncTabbySessions(db, payment.id).catch((err) =>
+              console.error('tabby sync failed', err instanceof TabbyError ? JSON.stringify(err.body) : err)
+            );
+            payment = (await db.from('payments').select('*').eq('id', id).maybeSingle<Payment>()).data ?? payment;
+          } else if (body.sync && payment.tamara_order_id && payment.status === 'pending') {
             const current = payment;
             payment = (await syncOrder(db, payment.tamara_order_id).catch((err) => {
               console.error('sync failed', err instanceof TamaraError ? JSON.stringify(err.body) : err);
@@ -225,7 +251,7 @@ Deno.serve(async (req) => {
         }
 
         if (payment.status !== 'pending') return json({ ...publicView(payment), error: 'not_pending' }, 409);
-        return json({ url: await checkout(db, payment, provider) });
+        return json({ url: await checkout(db, payment, provider, email) });
       }
 
       default:
@@ -235,6 +261,11 @@ Deno.serve(async (req) => {
     if (err instanceof TamaraError) {
       console.error(err.message, JSON.stringify(err.body));
       return json({ error: 'tamara_error', detail: err.body }, 502);
+    }
+    if (err instanceof TabbyRejected) return json({ error: 'tabby_rejected', reason: err.reason }, 422);
+    if (err instanceof TabbyError) {
+      console.error(err.message, JSON.stringify(err.body));
+      return json({ error: 'tabby_error', detail: err.body }, 502);
     }
     if (err instanceof TuwaiqPayError) {
       console.error(err.message, JSON.stringify(err.body));

@@ -3,7 +3,18 @@ import { AlertCircle, CheckCircle, CreditCard, Loader2, MessageCircle, XCircle }
 import { Navbar } from '../components/Navbar';
 import { Footer } from '../components/Footer';
 import { useContent, whatsappUrl } from '../content/ContentContext';
-import { CARD_PAYMENTS, PayProvider, PROVIDER_LABEL, PublicPayment, callTamara, formatSar } from '../lib/tamara';
+import {
+  CARD_PAYMENTS,
+  PayProvider,
+  PaymentError,
+  PROVIDER_LABEL,
+  PublicPayment,
+  TABBY_CANCELLED,
+  TABBY_PAYMENTS,
+  callTamara,
+  formatSar,
+  tabbyRejection,
+} from '../lib/tamara';
 import { normalizeSaudiPhone, SAUDI_PHONE_ERROR } from '../lib/phone';
 
 const openBooking = () => window.location.assign('/#booking');
@@ -21,21 +32,26 @@ export const PayPage: React.FC = () => {
   const params = new URLSearchParams(window.location.search);
   const id = params.get('id') ?? '';
   const result = params.get('result');
-  // Card payments are confirmed by TuwaiqPay's webhook; only Tamara orders can be re-checked from here
-  const sync = Boolean(result) && params.get('via') !== 'tuwaiqpay';
+  const via = params.get('via');
+  // Card payments are confirmed by TuwaiqPay's webhook; Tamara and Tabby payments can be re-checked from here
+  const sync = Boolean(result) && via !== 'tuwaiqpay';
+  // Tabby declined when this payment was created from the amount form
+  const tabbyRejectedAtStart = params.get('tabby_rejected');
 
   const [payment, setPayment] = useState<PublicPayment | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'not-found' | 'error'>('loading');
   const [confirming, setConfirming] = useState(false);
   const [redirecting, setRedirecting] = useState<PayProvider | null>(null);
   const [startError, setStartError] = useState('');
+  const [tabbyOpen, setTabbyOpen] = useState(false);
+  const [tabbyEmail, setTabbyEmail] = useState('');
 
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
     (async () => {
       try {
-        let p = await callTamara<PublicPayment>({ action: 'info', id, sync });
+        let p = await callTamara<PublicPayment>({ action: 'info', id, sync, via });
         if (cancelled) return;
         setPayment(p);
         setState('ready');
@@ -44,7 +60,7 @@ export const PayPage: React.FC = () => {
           setConfirming(true);
           for (let i = 0; i < 5 && p.status === 'pending' && !cancelled; i++) {
             await wait(2500);
-            p = await callTamara<PublicPayment>({ action: 'info', id, sync });
+            p = await callTamara<PublicPayment>({ action: 'info', id, sync, via });
             if (!cancelled) setPayment(p);
           }
           if (!cancelled) setConfirming(false);
@@ -57,17 +73,31 @@ export const PayPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [id, result, sync]);
+  }, [id, result, sync, via]);
 
   const pay = async (provider: PayProvider) => {
     setStartError('');
+    if (provider === 'tabby' && !EMAIL.test(tabbyEmail.trim())) {
+      setStartError(ERRORS.bad_email);
+      return;
+    }
     setRedirecting(provider);
     try {
-      const { url } = await callTamara<{ url: string }>({ action: 'start', id, provider });
+      const { url } = await callTamara<{ url: string }>({
+        action: 'start',
+        id,
+        provider,
+        ...(provider === 'tabby' ? { email: tabbyEmail.trim() } : {}),
+      });
       window.location.href = url;
-    } catch {
+    } catch (err) {
       setRedirecting(null);
-      setStartError('تعذر فتح صفحة الدفع الآن. حاول مرة أخرى بعد قليل، أو جرّب طريقة الدفع الأخرى، أو تواصل معنا عبر واتساب.');
+      setStartError(
+        err instanceof PaymentError && err.message === 'tabby_rejected'
+          ? tabbyRejection(err.details.reason)
+          : ERRORS[(err as Error).message] ??
+              'تعذر فتح صفحة الدفع الآن. حاول مرة أخرى بعد قليل، أو جرّب طريقة الدفع الأخرى، أو تواصل معنا عبر واتساب.'
+      );
     }
   };
 
@@ -115,7 +145,13 @@ export const PayPage: React.FC = () => {
   } else {
     const notice = confirming
       ? null
-      : result === 'cancel'
+      : tabbyRejectedAtStart
+        ? tabbyRejection(tabbyRejectedAtStart)
+        : via === 'tabby' && result === 'cancel'
+          ? TABBY_CANCELLED
+          : via === 'tabby' && result === 'failure'
+            ? tabbyRejection('not_available')
+            : result === 'cancel'
         ? 'ألغيت عملية الدفع. يمكنك المحاولة مرة أخرى متى شئت.'
         : result === 'failure' || payment.lastAttempt === 'declined'
           ? `لم تكتمل عملية الدفع عبر تمارا. يمكنك المحاولة مرة أخرى${CARD_PAYMENTS ? '، أو الدفع بالبطاقة' : '، أو التواصل معنا لطريقة دفع أخرى'}.`
@@ -173,6 +209,43 @@ export const PayPage: React.FC = () => {
             {redirecting === 'tamara' && <Loader2 className="w-5 h-5 animate-spin" />}
             <span>{redirecting === 'tamara' ? 'جاري تحويلك إلى تمارا...' : 'قسّمها على دفعات عبر تمارا'}</span>
           </button>
+          {TABBY_PAYMENTS &&
+            (tabbyOpen ? (
+              <div className="rounded-xl border-2 border-emerald-500 p-3 space-y-2">
+                <Label text="بريدك الإلكتروني (تطلبه تابي)" required>
+                  <input
+                    type="email"
+                    dir="ltr"
+                    autoComplete="email"
+                    value={tabbyEmail}
+                    onChange={(e) => setTabbyEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    className={inputClass}
+                  />
+                </Label>
+                <button
+                  type="button"
+                  onClick={() => pay('tabby')}
+                  disabled={Boolean(redirecting) || confirming}
+                  className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
+                >
+                  {redirecting === 'tabby' && <Loader2 className="w-5 h-5 animate-spin" />}
+                  <span>{redirecting === 'tabby' ? 'جاري تحويلك إلى تابي...' : 'متابعة إلى تابي'}</span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setTabbyOpen(true)}
+                disabled={Boolean(redirecting) || confirming}
+                className="w-full py-3.5 rounded-xl border-2 border-emerald-500 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 font-bold transition flex flex-col items-center justify-center cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
+              >
+                <span>ادفع لاحقًا مع تابي</span>
+                <span className="text-[11px] font-semibold opacity-80">
+                  4 دفعات بقيمة {formatSar(Math.round(((payment.amount * 1.015) / 4) * 100) / 100)} شهريًا أو حتى 12 شهرًا
+                </span>
+              </button>
+            ))}
         </div>
       </>
     );
@@ -220,11 +293,17 @@ const ERRORS: Record<string, string> = {
   bad_name: 'يرجى إدخال الاسم.',
   bad_phone: SAUDI_PHONE_ERROR,
   bad_amount: 'المبلغ يجب أن يكون بين 1 و 100,000 ريال.',
+  bad_email: 'يرجى إدخال بريد إلكتروني صحيح، تطلبه تابي لإتمام الدفع.',
 };
 
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
 const PROVIDER_OPTIONS: { value: PayProvider; title: string; note: string }[] = [
-  { value: 'tuwaiqpay', title: 'مدى / البطاقة / Apple Pay', note: 'ادفع المبلغ كاملًا بأمان عبر طويق باي.' },
+  ...(CARD_PAYMENTS
+    ? [{ value: 'tuwaiqpay' as const, title: 'مدى / البطاقة / Apple Pay', note: 'ادفع المبلغ كاملًا بأمان عبر طويق باي.' }]
+    : []),
   { value: 'tamara', title: 'قسّمها عبر تمارا', note: 'على دفعات بدون فوائد.' },
+  ...(TABBY_PAYMENTS ? [{ value: 'tabby' as const, title: 'ادفع لاحقًا مع تابي', note: '4 دفعات بدون فوائد أو حتى 12 شهرًا.' }] : []),
 ];
 
 const inputClass =
@@ -240,7 +319,7 @@ const Label: React.FC<{ text: string; required?: boolean; children: React.ReactN
   </label>
 );
 
-/** The customer enters who they are and the amount they were quoted, then goes to TuwaiqPay or Tamara */
+/** The customer enters who they are and the amount they were quoted, then goes to TuwaiqPay, Tamara or Tabby */
 const PayForm: React.FC<{ params: URLSearchParams }> = ({ params }) => {
   const [name, setName] = useState(params.get('name') ?? '');
   const [phone, setPhone] = useState(params.get('phone') ?? '');
@@ -248,6 +327,7 @@ const PayForm: React.FC<{ params: URLSearchParams }> = ({ params }) => {
   const [ref, setRef] = useState(params.get('ref') ?? '');
   const [note, setNote] = useState(params.get('note') ?? '');
   const [provider, setProvider] = useState<PayProvider>(CARD_PAYMENTS ? 'tuwaiqpay' : 'tamara');
+  const [email, setEmail] = useState(params.get('email') ?? '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -260,6 +340,7 @@ const PayForm: React.FC<{ params: URLSearchParams }> = ({ params }) => {
     if (!name.trim()) return setError(ERRORS.bad_name);
     if (!normalizeSaudiPhone(phone)) return setError(ERRORS.bad_phone);
     if (!valid) return setError(ERRORS.bad_amount);
+    if (provider === 'tabby' && !EMAIL.test(email.trim())) return setError(ERRORS.bad_email);
     setLoading(true);
     try {
       const { url } = await callTamara<{ url: string }>({
@@ -270,9 +351,15 @@ const PayForm: React.FC<{ params: URLSearchParams }> = ({ params }) => {
         ref: ref.trim(),
         note: note.trim(),
         provider,
+        ...(provider === 'tabby' ? { email: email.trim() } : {}),
       });
       window.location.href = url;
     } catch (err) {
+      // Tabby declined: the payment exists, so continue on its page where another method can be picked
+      if (err instanceof PaymentError && err.message === 'tabby_rejected' && err.details.id) {
+        window.location.href = `/pay/?id=${err.details.id}&tabby_rejected=${encodeURIComponent(String(err.details.reason ?? 'not_available'))}`;
+        return;
+      }
       setLoading(false);
       setError(ERRORS[(err as Error).message] ?? 'تعذر فتح صفحة الدفع الآن. حاول مرة أخرى بعد قليل، أو جرّب طريقة الدفع الأخرى، أو تواصل معنا عبر واتساب.');
     }
@@ -326,7 +413,7 @@ const PayForm: React.FC<{ params: URLSearchParams }> = ({ params }) => {
         </Label>
       </div>
 
-      {CARD_PAYMENTS && (
+      {PROVIDER_OPTIONS.length > 1 && (
       <fieldset>
         <legend className="block text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 mb-1.5">طريقة الدفع</legend>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -356,6 +443,12 @@ const PayForm: React.FC<{ params: URLSearchParams }> = ({ params }) => {
       </fieldset>
       )}
 
+      {provider === 'tabby' && (
+        <Label text="البريد الإلكتروني" required hint="تطلبه تابي لإتمام الدفع">
+          <input type="email" dir="ltr" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" className={inputClass} />
+        </Label>
+      )}
+
       {error && (
         <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 text-red-700 dark:text-red-300 text-xs flex items-start gap-2">
           <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
@@ -372,7 +465,7 @@ const PayForm: React.FC<{ params: URLSearchParams }> = ({ params }) => {
         <span>
           {loading
             ? 'جاري تحويلك لصفحة الدفع...'
-            : `ادفع${valid ? ` ${formatSar(value)}` : ''} ${provider === 'tamara' ? 'عبر تمارا' : 'بالبطاقة'}`}
+            : `ادفع${valid ? ` ${formatSar(value)}` : ''} ${provider === 'tamara' ? 'عبر تمارا' : provider === 'tabby' ? 'مع تابي' : 'بالبطاقة'}`}
         </span>
       </button>
     </form>

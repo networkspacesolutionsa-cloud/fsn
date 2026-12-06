@@ -105,7 +105,7 @@ export interface Payment {
   tamara_order_id: string | null;
   tamara_status: string | null;
   /** Which provider took the money (supabase/tuwaiqpay.sql) */
-  paid_via: 'tamara' | 'tuwaiqpay' | null;
+  paid_via: 'tamara' | 'tuwaiqpay' | 'tabby' | null;
 }
 
 interface BookingRow {
@@ -202,8 +202,8 @@ export const syncOrder = async (db: SupabaseClient, orderId: string) => {
   // Not one of ours (e.g. an order made another way on the same Tamara account)
   if (!payment) return null;
 
-  // Already paid (another Tamara attempt, or by card with TuwaiqPay): leave this one unauthorised so it expires
-  if (payment.status === 'paid' && (payment.paid_via === 'tuwaiqpay' || payment.tamara_order_id !== order.order_id)) {
+  // Already paid (another Tamara attempt, or with TuwaiqPay / Tabby): leave this one unauthorised so it expires
+  if (payment.status === 'paid' && ((payment.paid_via && payment.paid_via !== 'tamara') || payment.tamara_order_id !== order.order_id)) {
     return payment;
   }
 

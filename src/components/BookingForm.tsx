@@ -5,7 +5,9 @@ import { useContent, whatsappUrl } from '../content/ContentContext';
 import { supabase } from '../lib/supabase';
 import { normalizeSaudiPhone, formatSaudiPhone, SAUDI_PHONE_ERROR } from '../lib/phone';
 import { onlinePriceOf } from '../content/pricing';
-import { CARD_PAYMENTS, PayProvider, callTamara, formatSar } from '../lib/tamara';
+import { CARD_PAYMENTS, PayProvider, PaymentError, TABBY_PAYMENTS, callTamara, formatSar, tabbyRejection } from '../lib/tamara';
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 interface BookingFormProps {
   initialService?: string;
@@ -26,6 +28,10 @@ export const BookingForm: React.FC<BookingFormProps> = ({ initialService = '', i
   // 'later': pay after the service · otherwise pay online right after booking
   const [payMethod, setPayMethod] = useState<'later' | PayProvider>('later');
   const [paymentError, setPaymentError] = useState('');
+  // Tabby needs the buyer's email; asked only when Tabby is chosen
+  const [email, setEmail] = useState('');
+  // Set when the booking already has an online payment (e.g. Tabby declined): pay it another way on /pay
+  const [paymentId, setPaymentId] = useState('');
 
   const [isLocating, setIsLocating] = useState(false);
   const [locationSuccess, setLocationSuccess] = useState(false);
@@ -97,6 +103,10 @@ export const BookingForm: React.FC<BookingFormProps> = ({ initialService = '', i
       setErrorMessage('يرجى اختيار القسم المطلوب.');
       return;
     }
+    if (onlinePrice && payMethod === 'tabby' && !EMAIL.test(email.trim())) {
+      setErrorMessage('يرجى إدخال بريد إلكتروني صحيح، تطلبه تابي لإتمام الدفع.');
+      return;
+    }
 
     setLoading(true);
     const generatedRef = 'FSN-' + Math.floor(100000 + Math.random() * 900000);
@@ -127,12 +137,22 @@ export const BookingForm: React.FC<BookingFormProps> = ({ initialService = '', i
     // Fixed-price service + "pay now": go straight to the payment page. The amount is set by the server.
     if (supabase && onlinePrice && payMethod !== 'later') {
       try {
-        const { url } = await callTamara<{ url: string }>({ action: 'booking', ref: generatedRef, provider: payMethod });
+        const { url } = await callTamara<{ url: string }>({
+          action: 'booking',
+          ref: generatedRef,
+          provider: payMethod,
+          ...(payMethod === 'tabby' ? { email: email.trim() } : {}),
+        });
         window.location.href = url;
         return;
       } catch (err) {
         console.error('Checkout failed:', err);
-        setPaymentError('تم استلام طلبك، لكن تعذر فتح صفحة الدفع الآن. سنرسل لك رابط الدفع عبر واتساب، أو يمكنك الدفع بعد تنفيذ الخدمة.');
+        if (err instanceof PaymentError && err.message === 'tabby_rejected') {
+          setPaymentId(String(err.details.id ?? ''));
+          setPaymentError(`تم استلام طلبك. ${tabbyRejection(err.details.reason)}`);
+        } else {
+          setPaymentError('تم استلام طلبك، لكن تعذر فتح صفحة الدفع الآن. سنرسل لك رابط الدفع عبر واتساب، أو يمكنك الدفع بعد تنفيذ الخدمة.');
+        }
       }
     }
 
@@ -174,6 +194,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({ initialService = '', i
     setErrorMessage('');
     setPayMethod('later');
     setPaymentError('');
+    setPaymentId('');
   };
 
   return (
@@ -240,7 +261,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({ initialService = '', i
 
             {supabase && (
               <a
-                href={`/pay/?${new URLSearchParams({ ref: bookingRef, name, phone, note: serviceRequired }).toString()}`}
+                href={paymentId ? `/pay/?id=${paymentId}` : `/pay/?${new URLSearchParams({ ref: bookingRef, name, phone, note: serviceRequired }).toString()}`}
                 className="mt-3 w-full py-3 px-4 rounded-xl border border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/40 font-bold text-sm flex items-center justify-center gap-2 transition"
               >
                 <CreditCard className="w-4 h-4" />
@@ -516,7 +537,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({ initialService = '', i
                     <legend className="block text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 mb-1.5 text-right">
                       طريقة الدفع
                     </legend>
-                    <div className={`grid grid-cols-1 ${CARD_PAYMENTS ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-3`}>
+                    <div className={`grid grid-cols-1 ${1 + 1 + Number(CARD_PAYMENTS) + Number(TABBY_PAYMENTS) >= 4 ? 'sm:grid-cols-2' : CARD_PAYMENTS || TABBY_PAYMENTS ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-3`}>
                       {([
                         {
                           value: 'later',
@@ -533,7 +554,14 @@ export const BookingForm: React.FC<BookingFormProps> = ({ initialService = '', i
                           title: `قسّمها عبر تمارا (${formatSar(onlinePrice)})`,
                           note: 'على دفعات بدون فوائد، وتنتقل لصفحة تمارا بعد إرسال الطلب.',
                         },
-                      ] as const).filter((option) => CARD_PAYMENTS || option.value !== 'tuwaiqpay').map((option) => (
+                        {
+                          value: 'tabby',
+                          title: `ادفع لاحقًا مع تابي (${formatSar(onlinePrice)})`,
+                          note: `4 دفعات بقيمة ${formatSar(Math.round(((onlinePrice * 1.015) / 4) * 100) / 100)} شهريًا أو حتى 12 شهرًا.`,
+                        },
+                      ] as const)
+                        .filter((option) => (option.value !== 'tuwaiqpay' || CARD_PAYMENTS) && (option.value !== 'tabby' || TABBY_PAYMENTS))
+                        .map((option) => (
                         <label
                           key={String(option.value)}
                           className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition text-right ${
@@ -556,6 +584,23 @@ export const BookingForm: React.FC<BookingFormProps> = ({ initialService = '', i
                         </label>
                       ))}
                     </div>
+                    {payMethod === 'tabby' && (
+                      <div className="mt-3">
+                        <label className="block text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 mb-1.5 text-right">
+                          البريد الإلكتروني <span className="text-red-500">*</span>
+                          <span className="font-normal text-slate-500 dark:text-slate-400"> (تطلبه تابي لإتمام الدفع)</span>
+                        </label>
+                        <input
+                          type="email"
+                          dir="ltr"
+                          autoComplete="email"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="name@example.com"
+                          className="w-full px-4 py-3 sm:py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-sm focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 outline-none transition"
+                        />
+                      </div>
+                    )}
                   </fieldset>
                 )}
 
@@ -576,7 +621,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({ initialService = '', i
                         {onlinePrice && payMethod !== 'later' ? <CreditCard className="w-4 h-4" /> : <Send className="w-4 h-4" />}
                         <span>
                           {onlinePrice && payMethod !== 'later'
-                            ? `إرسال الطلب والدفع ${payMethod === 'tamara' ? 'عبر تمارا' : 'بالبطاقة'}`
+                            ? `إرسال الطلب والدفع ${payMethod === 'tamara' ? 'عبر تمارا' : payMethod === 'tabby' ? 'مع تابي' : 'بالبطاقة'}`
                             : 'إرسال طلب الحجز'}
                         </span>
                       </>
