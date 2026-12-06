@@ -1,0 +1,543 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TextMeBot WhatsApp Integration Guide</title>
+<style>
+  :root{
+    --bg:#fbfaf8; --panel:#ffffff; --ink:#1c1b19; --muted:#6b6862;
+    --line:#e5e1da; --accent:#1f6f54; --accent-soft:#e8f2ee;
+    --code-bg:#f5f3ef; --warn-bg:#fdf3e7; --warn-line:#e0a85c;
+    --danger-bg:#fdeeec; --danger-line:#d4705f;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  }
+  @media (prefers-color-scheme:dark){
+    :root{
+      --bg:#17161a; --panel:#1e1d22; --ink:#eceae6; --muted:#9b968d;
+      --line:#302e35; --accent:#6cc2a0; --accent-soft:#1d2d27;
+      --code-bg:#15141a; --warn-bg:#2b2318; --warn-line:#a87a38;
+      --danger-bg:#2c1c1a; --danger-line:#a85c4c;
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth; scroll-padding-top:1.5rem}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{display:grid; grid-template-columns:250px minmax(0,1fr); gap:3rem; max-width:1180px; margin:0 auto; padding:3rem 1.5rem 6rem}
+  @media (max-width:900px){ .wrap{grid-template-columns:1fr; gap:1.5rem; padding-top:1.5rem} nav{position:static!important} }
+
+  nav{position:sticky; top:2rem; align-self:start; font-size:.875rem}
+  nav .navtitle{font-weight:650; font-size:.75rem; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); margin-bottom:.75rem}
+  nav ol{list-style:none; margin:0; padding:0; counter-reset:n}
+  nav li{counter-increment:n; margin:.1rem 0}
+  nav a{display:block; padding:.3rem .5rem .3rem 1.9rem; position:relative; color:var(--muted); text-decoration:none; border-radius:6px}
+  nav a::before{content:counter(n); position:absolute; left:.5rem; font-variant-numeric:tabular-nums; opacity:.55}
+  nav a:hover{color:var(--ink); background:var(--accent-soft)}
+
+  header.doc{border-bottom:1px solid var(--line); padding-bottom:1.5rem; margin-bottom:2.5rem}
+  h1{font-size:2rem; line-height:1.2; margin:0 0 .5rem; letter-spacing:-.02em}
+  .sub{color:var(--muted); margin:0; font-size:1.0625rem}
+  .meta{margin-top:1rem; font-size:.8125rem; color:var(--muted); display:flex; gap:1.25rem; flex-wrap:wrap}
+  .meta b{font-weight:600; color:var(--ink)}
+
+  section{margin:0 0 3rem; scroll-margin-top:1.5rem}
+  h2{font-size:1.3125rem; margin:0 0 .25rem; letter-spacing:-.01em; display:flex; gap:.6rem; align-items:baseline}
+  h2 .num{font:600 .8125rem/1 var(--mono); color:var(--accent); background:var(--accent-soft); padding:.35rem .45rem; border-radius:5px; flex:none}
+  h3{font-size:1rem; margin:1.75rem 0 .5rem; letter-spacing:.01em}
+  h4{font-size:.875rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:1.25rem 0 .4rem}
+  p{margin:.65rem 0}
+  .lead{font-size:1.0625rem}
+  ul,ol{margin:.65rem 0; padding-left:1.4rem}
+  li{margin:.3rem 0}
+  code{font:.875em var(--mono); background:var(--code-bg); padding:.12em .36em; border-radius:4px; border:1px solid var(--line)}
+  a{color:var(--accent)}
+
+  .code{position:relative; margin:1rem 0; border:1px solid var(--line); border-radius:9px; background:var(--code-bg); overflow:hidden}
+  .code .bar{display:flex; justify-content:space-between; align-items:center; padding:.45rem .75rem; border-bottom:1px solid var(--line); background:var(--panel)}
+  .code .fname{font:600 .75rem var(--mono); color:var(--muted)}
+  .code button{font:inherit; font-size:.6875rem; letter-spacing:.04em; text-transform:uppercase; border:1px solid var(--line); background:var(--bg); color:var(--muted); padding:.25rem .55rem; border-radius:5px; cursor:pointer}
+  .code button:hover{color:var(--ink); border-color:var(--accent)}
+  .code button.ok{color:var(--accent); border-color:var(--accent)}
+  pre{margin:0; padding:1rem .9rem; overflow-x:auto; font:.8125rem/1.6 var(--mono); tab-size:2}
+  pre code{background:none; border:0; padding:0; font-size:inherit}
+
+  table{width:100%; border-collapse:collapse; margin:1rem 0; font-size:.9375rem; display:block; overflow-x:auto}
+  th,td{text-align:left; padding:.55rem .7rem; border-bottom:1px solid var(--line); vertical-align:top}
+  th{font-size:.75rem; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); font-weight:600; white-space:nowrap}
+  tbody tr:last-child td{border-bottom:0}
+  td code{white-space:nowrap}
+
+  .note,.warn,.danger{border:1px solid var(--line); border-left-width:3px; border-radius:7px; padding:.8rem 1rem; margin:1.1rem 0; font-size:.9375rem; background:var(--panel)}
+  .note{border-left-color:var(--accent); background:var(--accent-soft)}
+  .warn{border-left-color:var(--warn-line); background:var(--warn-bg)}
+  .danger{border-left-color:var(--danger-line); background:var(--danger-bg)}
+  .note p:first-child,.warn p:first-child,.danger p:first-child{margin-top:0}
+  .note p:last-child,.warn p:last-child,.danger p:last-child{margin-bottom:0}
+  .tag{font:600 .6875rem/1 var(--mono); text-transform:uppercase; letter-spacing:.06em; display:inline-block; margin-bottom:.35rem}
+  .warn .tag{color:var(--warn-line)} .danger .tag{color:var(--danger-line)} .note .tag{color:var(--accent)}
+
+  .steps{counter-reset:s; list-style:none; padding:0}
+  .steps>li{counter-increment:s; position:relative; padding-left:2.2rem; margin:.9rem 0}
+  .steps>li::before{content:counter(s); position:absolute; left:0; top:-.05rem; width:1.5rem; height:1.5rem; border-radius:50%; background:var(--accent-soft); color:var(--accent); font:600 .8125rem/1.5rem var(--mono); text-align:center}
+  .check{list-style:none; padding:0}
+  .check li{position:relative; padding-left:1.7rem; margin:.45rem 0}
+  .check li::before{content:""; position:absolute; left:0; top:.45rem; width:.95rem; height:.95rem; border:1.5px solid var(--line); border-radius:4px; background:var(--panel)}
+  footer{border-top:1px solid var(--line); padding-top:1.25rem; color:var(--muted); font-size:.8125rem}
+  .ar{direction:rtl; text-align:right; font-size:.9375rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<nav>
+  <div class="navtitle">Contents</div>
+  <ol>
+    <li><a href="#what">What TextMeBot is</a></li>
+    <li><a href="#prereq">Prerequisites</a></li>
+    <li><a href="#api">The API</a></li>
+    <li><a href="#supabase">Path A — Supabase trigger</a></li>
+    <li><a href="#appcode">Path B — App code</a></li>
+    <li><a href="#security">Security</a></li>
+    <li><a href="#debug">Troubleshooting</a></li>
+    <li><a href="#limits">Limits &amp; gotchas</a></li>
+    <li><a href="#checklist">Porting checklist</a></li>
+  </ol>
+</nav>
+
+<main>
+<header class="doc">
+  <h1>TextMeBot WhatsApp Integration Guide</h1>
+  <p class="sub">Instant WhatsApp notifications from your backend — the pattern extracted from FSN (فضاء الشبكات), ready to drop into another project.</p>
+  <div class="meta">
+    <span><b>Audience</b> developers porting this</span>
+    <span><b>Reference impl</b> <code>supabase/whatsapp-notify.sql</code></span>
+    <span><b>Updated</b> 2026-11-30</span>
+  </div>
+</header>
+
+<section id="what">
+  <h2><span class="num">1</span> What TextMeBot is</h2>
+  <p class="lead">TextMeBot is an unofficial HTTP bridge to WhatsApp. You link one of your own WhatsApp numbers to an API key, then any backend sends a message by calling a single URL. No SDK, no webhook registration, no Meta Business verification.</p>
+
+  <h3>The flow</h3>
+  <ol class="steps">
+    <li>Your app writes a row — a booking, an order, a form submission.</li>
+    <li>A database trigger fires after the insert (or your server calls a helper directly).</li>
+    <li>That code sends an HTTP GET to <code>api.textmebot.com/send.php</code>.</li>
+    <li>TextMeBot pushes the text to the recipient's WhatsApp from your linked number.</li>
+  </ol>
+
+  <h3>When it fits</h3>
+  <ul>
+    <li>Internal alerts to your own number or a small team: new booking, new order, failed payment, cron finished.</li>
+    <li>Projects with no Meta Business account and no appetite for setting one up.</li>
+    <li>One-direction notifications where a lost message is annoying, not costly.</li>
+  </ul>
+
+  <h3>When to use the official Cloud API instead</h3>
+  <table>
+    <thead><tr><th></th><th>TextMeBot</th><th>WhatsApp Cloud API</th></tr></thead>
+    <tbody>
+      <tr><td><b>Setup</b></td><td>API key + link a number</td><td>Meta Business verification, app review</td></tr>
+      <tr><td><b>Sends as</b></td><td>Your own WhatsApp number</td><td>A registered WABA number</td></tr>
+      <tr><td><b>Customer-facing</b></td><td>Not suitable</td><td>Yes, with approved templates</td></tr>
+      <tr><td><b>Delivery guarantee</b></td><td>None — best effort</td><td>Delivery receipts, SLA</td></tr>
+      <tr><td><b>Inbound replies</b></td><td>Not handled</td><td>Webhooks</td></tr>
+      <tr><td><b>Cost model</b></td><td>Flat subscription</td><td>Per conversation</td></tr>
+      <tr><td><b>Risk</b></td><td>Unofficial — the linked number can be blocked by WhatsApp</td><td>Sanctioned by Meta</td></tr>
+    </tbody>
+  </table>
+  <div class="note">
+    <span class="tag">Rule of thumb</span>
+    <p>TextMeBot for messages that go <b>to you</b>. Cloud API for messages that go <b>to customers</b>.</p>
+  </div>
+</section>
+
+<section id="prereq">
+  <h2><span class="num">2</span> Prerequisites</h2>
+  <ol class="steps">
+    <li><b>Get an API key</b> — sign up at <a href="https://textmebot.com">textmebot.com</a>. The key is a short string such as <code>Ab12cDe34FgH</code>.</li>
+    <li><b>Link the sending number.</b> Open <code>https://api.textmebot.com/addphone.php?apikey=YOUR-KEY</code> and follow the pairing step. This number is the <em>sender</em> — it needs WhatsApp installed and online.</li>
+    <li><b>Decide the recipient.</b> Full international format with <code>+</code> and country code, e.g. <code>+966500000000</code>. Save it as config, never hardcode it in several files.</li>
+    <li><b>Send a test from the browser</b> before writing any code — see §3.</li>
+  </ol>
+  <div class="warn">
+    <span class="tag">Note</span>
+    <p>Sender and recipient can be the same number — that is the usual setup for "notify me". The message then appears as a note to yourself.</p>
+  </div>
+</section>
+
+<section id="api">
+  <h2><span class="num">3</span> The API</h2>
+  <p>One endpoint, GET, query parameters. That is the whole surface.</p>
+
+  <div class="code">
+    <div class="bar"><span class="fname">GET</span><button data-copy>Copy</button></div>
+<pre><code>https://api.textmebot.com/send.php
+  ?recipient=%2B966500000000
+  &amp;apikey=YOUR-KEY
+  &amp;text=Hello%20from%20the%20backend</code></pre>
+  </div>
+
+  <table>
+    <thead><tr><th>Parameter</th><th>Required</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td><code>recipient</code></td><td>yes</td><td>Destination in international format. URL-encode the <code>+</code> as <code>%2B</code>.</td></tr>
+      <tr><td><code>apikey</code></td><td>yes</td><td>Your key. Server-side only — see §6.</td></tr>
+      <tr><td><code>text</code></td><td>yes</td><td>Message body, URL-encoded. Newlines as <code>%0A</code>. Arabic works as UTF-8.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="danger">
+    <span class="tag">Critical</span>
+    <p>TextMeBot answers <b>HTTP 200 even when the message was not sent.</b> The reason is in the response body, not the status code. Any integration that checks only the status code will look healthy while delivering nothing. Always log and read the body.</p>
+  </div>
+
+  <h4>Browser smoke test</h4>
+  <div class="code">
+    <div class="bar"><span class="fname">paste in the address bar</span><button data-copy>Copy</button></div>
+<pre><code>https://api.textmebot.com/send.php?recipient=+966500000000&amp;apikey=YOUR-KEY&amp;text=test</code></pre>
+  </div>
+  <p>If no message arrives, stop here and fix the account before touching code — the number is probably not linked.</p>
+</section>
+
+<section id="supabase">
+  <h2><span class="num">4</span> Path A — Supabase trigger</h2>
+  <p class="lead">The database sends the message itself. The app stays untouched: no new route, no new dependency, and a WhatsApp outage can never block a write.</p>
+  <p>Three pieces: the <code>pg_net</code> extension for outbound HTTP, a private table holding the phone and key, and an <code>after insert</code> trigger.</p>
+
+  <div class="code">
+    <div class="bar"><span class="fname">supabase/whatsapp-notify.sql</span><button data-copy>Copy</button></div>
+<pre><code>-- =====================================================================
+-- Send every new row to WhatsApp automatically, via TextMeBot.
+-- Run the whole file in Supabase -> SQL Editor -> New query -> Run.
+-- Safe to re-run (e.g. to change the number or key).
+-- CHANGE-ME markers: phone, apikey, and the table/columns in the trigger.
+-- =====================================================================
+
+create extension if not exists pg_net with schema extensions;
+
+-- Settings live in a private schema the public API cannot read
+create schema if not exists private;
+revoke all on schema private from public, anon, authenticated;
+
+create table if not exists private.whatsapp_settings (
+  id      int primary key default 1 check (id = 1),
+  phone   text not null,
+  apikey  text not null,
+  enabled boolean not null default true
+);
+
+insert into private.whatsapp_settings (id, phone, apikey)
+values (
+  1,
+  '+966500000000',   -- CHANGE-ME: recipient, with + and country code
+  'CHANGE-ME'        -- CHANGE-ME: your TextMeBot API key
+)
+on conflict (id) do update
+  set phone = excluded.phone, apikey = excluded.apikey, enabled = true;
+
+create or replace function private.notify_row_whatsapp()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, private, extensions
+as $$
+declare
+  s   private.whatsapp_settings;
+  msg text;
+begin
+  select * into s from private.whatsapp_settings where id = 1;
+  if not found or not s.enabled or s.apikey = 'CHANGE-ME' then
+    return new;
+  end if;
+
+  -- CHANGE-ME: the message, built from the new row's columns
+  msg := concat_ws(E'\n',
+    'New record',
+    'Ref: '   || coalesce(new.ref, '-'),
+    'Name: '  || new.name,
+    'Phone: ' || new.phone,
+    'City: '  || coalesce(new.city, '-'),
+    'Notes: ' || coalesce(new.notes, '-')
+  );
+
+  -- Asynchronous: queued now, sent right after the row is committed
+  perform net.http_get(
+    url    := 'https://api.textmebot.com/send.php',
+    params := jsonb_build_object(
+                'recipient', s.phone,
+                'apikey',    s.apikey,
+                'text',      msg),
+    timeout_milliseconds := 15000
+  );
+  return new;
+exception when others then
+  -- Never lose a row because of a WhatsApp problem
+  raise warning 'WhatsApp notification failed: %', sqlerrm;
+  return new;
+end;
+$$;
+
+-- CHANGE-ME: your table name, twice
+drop trigger if exists rows_whatsapp_notify on public.bookings;
+create trigger rows_whatsapp_notify
+  after insert on public.bookings
+  for each row execute function private.notify_row_whatsapp();</code></pre>
+  </div>
+
+  <h3>Why each decision matters</h3>
+  <table>
+    <thead><tr><th>Decision</th><th>Reason</th></tr></thead>
+    <tbody>
+      <tr><td><code>net.http_get</code>, not a blocking call</td><td><code>pg_net</code> queues the request and returns at once, so the insert is not slowed by the HTTP round trip.</td></tr>
+      <tr><td><code>exception when others</code></td><td>A dead API, an expired key or a network blip raises a warning instead of rolling back the user's booking.</td></tr>
+      <tr><td><code>security definer</code> + <code>set search_path</code></td><td>The function reads <code>private.*</code> while the caller cannot, and a pinned search path blocks schema-shadowing attacks.</td></tr>
+      <tr><td>Settings in a table, not literals</td><td>Change the number or pause notifications with one <code>update</code>, no redeploy.</td></tr>
+      <tr><td><code>params :=</code> rather than string concatenation</td><td><code>pg_net</code> URL-encodes each value, so Arabic text, newlines, <code>&amp;</code> and <code>+</code> survive intact.</td></tr>
+    </tbody>
+  </table>
+
+  <h4>Pause and resume</h4>
+  <div class="code">
+    <div class="bar"><span class="fname">SQL</span><button data-copy>Copy</button></div>
+<pre><code>update private.whatsapp_settings set enabled = false;  -- pause
+update private.whatsapp_settings set enabled = true;   -- resume
+update private.whatsapp_settings set phone = '+9665XXXXXXXX';  -- change recipient</code></pre>
+  </div>
+</section>
+
+<section id="appcode">
+  <h2><span class="num">5</span> Path B — App code</h2>
+  <p class="lead">Use this when there is no Postgres trigger to hang the message on: a Node server, a worker, a webhook handler, or an event that never becomes a row.</p>
+
+  <h3>Node / TypeScript helper</h3>
+  <p>Timeout, one retry, and — crucially — it reads the response body, because a 200 means nothing here.</p>
+  <div class="code">
+    <div class="bar"><span class="fname">src/lib/whatsapp.ts</span><button data-copy>Copy</button></div>
+<pre><code>const ENDPOINT = "https://api.textmebot.com/send.php";
+
+type SendResult = { ok: boolean; reply: string };
+
+export async function sendWhatsApp(text: string): Promise&lt;SendResult&gt; {
+  const recipient = process.env.WHATSAPP_RECIPIENT;
+  const apikey = process.env.TEXTMEBOT_APIKEY;
+
+  if (!recipient || !apikey) {
+    console.warn("[whatsapp] not configured; skipping");
+    return { ok: false, reply: "not configured" };
+  }
+
+  const url = `${ENDPOINT}?${new URLSearchParams({ recipient, apikey, text })}`;
+
+  for (let attempt = 1; attempt &lt;= 2; attempt++) {
+    const ac = new AbortController();
+    const timer = setTimeout(() =&gt; ac.abort(), 15_000);
+    try {
+      const res = await fetch(url, { signal: ac.signal });
+      const reply = (await res.text()).trim();
+
+      // TextMeBot returns 200 even on failure: the body is the truth.
+      const ok = res.ok &amp;&amp; !/error|invalid|not found|fail/i.test(reply);
+      if (!ok) console.error("[whatsapp] refused:", reply.slice(0, 300));
+      return { ok, reply };
+    } catch (err) {
+      console.error(`[whatsapp] attempt ${attempt} failed:`, err);
+      if (attempt === 2) return { ok: false, reply: String(err) };
+      await new Promise((r) =&gt; setTimeout(r, 2_000));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return { ok: false, reply: "unreachable" };
+}</code></pre>
+  </div>
+
+  <div class="note">
+    <span class="tag">Call it fire-and-forget</span>
+    <p>Never <code>await</code> this on the request path that answers a user. <code>void sendWhatsApp(msg)</code>, or queue it — the customer should not wait on, or ever see, a WhatsApp failure.</p>
+  </div>
+
+  <h3>Supabase Edge Function</h3>
+  <p>Same idea when the key must stay off your own server, or when the trigger approach is unavailable.</p>
+  <div class="code">
+    <div class="bar"><span class="fname">supabase/functions/whatsapp-notify/index.ts</span><button data-copy>Copy</button></div>
+<pre><code>Deno.serve(async (req) =&gt; {
+  // Protect the function: only your backend may call it
+  if (req.headers.get("x-internal-token") !== Deno.env.get("INTERNAL_TOKEN")) {
+    return new Response("forbidden", { status: 403 });
+  }
+
+  const { text } = await req.json();
+  const params = new URLSearchParams({
+    recipient: Deno.env.get("WHATSAPP_RECIPIENT")!,
+    apikey: Deno.env.get("TEXTMEBOT_APIKEY")!,
+    text,
+  });
+
+  const res = await fetch(`https://api.textmebot.com/send.php?${params}`);
+  const reply = await res.text();
+
+  return new Response(JSON.stringify({ sent: res.ok, reply }), {
+    headers: { "content-type": "application/json" },
+  });
+});</code></pre>
+  </div>
+  <p>Set the secrets, then deploy:</p>
+  <div class="code">
+    <div class="bar"><span class="fname">shell</span><button data-copy>Copy</button></div>
+<pre><code>supabase secrets set TEXTMEBOT_APIKEY=your-key \
+                     WHATSAPP_RECIPIENT=+966500000000 \
+                     INTERNAL_TOKEN=$(openssl rand -hex 24)
+supabase functions deploy whatsapp-notify --no-verify-jwt</code></pre>
+  </div>
+
+  <h3>curl — for cron jobs and CI</h3>
+  <div class="code">
+    <div class="bar"><span class="fname">shell</span><button data-copy>Copy</button></div>
+<pre><code>curl -sS -G "https://api.textmebot.com/send.php" \
+  --data-urlencode "recipient=+966500000000" \
+  --data-urlencode "apikey=$TEXTMEBOT_APIKEY" \
+  --data-urlencode "text=Deploy finished on $(date '+%F %H:%M')"</code></pre>
+  </div>
+  <div class="warn">
+    <span class="tag">Encoding</span>
+    <p>Always <code>--data-urlencode</code>, never a hand-built query string. A raw <code>&amp;</code>, <code>+</code> or newline in the text silently truncates the message — <code>+</code> becomes a space, and everything after a bare <code>&amp;</code> is read as another parameter.</p>
+  </div>
+</section>
+
+<section id="security">
+  <h2><span class="num">6</span> Security</h2>
+  <div class="danger">
+    <span class="tag">Never</span>
+    <p>The API key must never reach the browser. No <code>VITE_</code>, <code>NEXT_PUBLIC_</code> or <code>REACT_APP_</code> prefix, no fetch from client code. Anyone with the key sends WhatsApp messages from <em>your</em> number until you rotate it.</p>
+  </div>
+  <ul>
+    <li><b>Private schema.</b> Keep settings in <code>private.*</code> with grants revoked from <code>anon</code> and <code>authenticated</code>, as in §4. Supabase exposes <code>public</code> over REST; <code>private</code> is unreachable.</li>
+    <li><b>Secrets, not source.</b> In app code read from the environment. Keep <code>.env</code> out of git and the key out of client bundles.</li>
+    <li><b>A key committed to a repo is burned.</b> Git history keeps it even after you delete the line. Rotate it in the TextMeBot dashboard, then update the settings row or the secret.</li>
+    <li><b>Rate-limit the caller.</b> If the trigger fires on a public form, add a per-IP or per-phone limit — otherwise a bot submitting the form floods your WhatsApp and burns your quota.</li>
+    <li><b>Keep customer data minimal.</b> The message lands in a personal WhatsApp chat that is backed up to a phone. Send what the recipient needs to act, not the whole record.</li>
+  </ul>
+</section>
+
+<section id="debug">
+  <h2><span class="num">7</span> Troubleshooting</h2>
+  <p>Drop this file in and run it when a message does not arrive. Read the <code>problem</code> column of the first row.</p>
+  <div class="code">
+    <div class="bar"><span class="fname">supabase/whatsapp-check.sql</span><button data-copy>Copy</button></div>
+<pre><code>select
+  case
+    when to_regclass('private.whatsapp_settings') is null
+      then 'whatsapp-notify.sql has not been run yet'
+    when not exists (select 1 from pg_trigger where tgname = 'rows_whatsapp_notify')
+      then 'trigger missing - run whatsapp-notify.sql again'
+    when (select apikey from private.whatsapp_settings where id = 1) = 'CHANGE-ME'
+      then 'API key is still CHANGE-ME'
+    when not (select enabled from private.whatsapp_settings where id = 1)
+      then 'notifications are paused (enabled = false)'
+    when not exists (select 1 from net._http_response)
+      then 'set up correctly, but nothing sent yet - insert a row, then re-run'
+    when (select error_msg from net._http_response order by created desc limit 1) is not null
+      then 'the request to TextMeBot failed - see network_error'
+    else 'TextMeBot answered - read textmebot_reply'
+  end as problem,
+  (select phone from private.whatsapp_settings where id = 1) as phone_used,
+  (select left(content, 300) from net._http_response order by created desc limit 1) as textmebot_reply,
+  (select error_msg from net._http_response order by created desc limit 1) as network_error;</code></pre>
+  </div>
+
+  <h4>Raw send log</h4>
+  <div class="code">
+    <div class="bar"><span class="fname">SQL</span><button data-copy>Copy</button></div>
+<pre><code>select created, status_code, content, error_msg
+from net._http_response
+order by created desc
+limit 5;</code></pre>
+  </div>
+
+  <h3>Common failures</h3>
+  <table>
+    <thead><tr><th>Symptom</th><th>Cause</th><th>Fix</th></tr></thead>
+    <tbody>
+      <tr><td>200 with an error in the body</td><td>The number is not linked, or the key is wrong or expired</td><td>Re-run <code>addphone.php?apikey=…</code> and confirm the key</td></tr>
+      <tr><td>Nothing in <code>net._http_response</code></td><td>Trigger never fired, or <code>pg_net</code> is missing</td><td>Check the trigger exists on the right table; re-run the extension line</td></tr>
+      <tr><td>Message arrives truncated</td><td>Unencoded <code>&amp;</code> or <code>+</code> in the text</td><td>Use <code>params :=</code> / <code>--data-urlencode</code> / <code>URLSearchParams</code></td></tr>
+      <tr><td>Arabic shows as <code>????</code></td><td>Encoding lost in a hand-built query string</td><td>Same fix — let the HTTP client encode it</td></tr>
+      <tr><td>First message arrives, later ones do not</td><td>Sending too fast, or the sender's WhatsApp went offline</td><td>Space messages out; keep the sender phone online</td></tr>
+      <tr><td>Stopped working after weeks</td><td>The WhatsApp Web session on the sender number expired</td><td>Re-link the number</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="limits">
+  <h2><span class="num">8</span> Limits &amp; gotchas</h2>
+  <ul>
+    <li><b>The sender must stay online.</b> TextMeBot relays through a WhatsApp session on the linked number. Phone off, uninstalled or re-paired elsewhere means no messages — and no alert telling you so.</li>
+    <li><b>Bursts get dropped.</b> Do not loop over 200 rows and fire 200 requests. Batch the content into one message, or space the sends out. Check your plan's interval before relying on volume.</li>
+    <li><b>No delivery receipts.</b> You cannot prove a message arrived. Never make it the only channel for anything that matters — pair it with a record in the database or an email.</li>
+    <li><b>Unofficial.</b> WhatsApp can ban a number used for automated sending. Use a number you can afford to lose, not the one your business runs on.</li>
+    <li><b>Monitor silence.</b> The dangerous failure is quiet: everything looks fine and no message arrives. Add a weekly heartbeat send, or compare row counts against sends.</li>
+    <li><b>Text only, in this integration.</b> Stick to plain text for predictable results; verify anything richer against the current TextMeBot docs before depending on it.</li>
+  </ul>
+  <div class="note">
+    <span class="tag">Message formatting</span>
+    <p>WhatsApp renders <code>*bold*</code>, <code>_italic_</code> and <code>~strike~</code>. Build multi-line bodies with real newlines (<code>E'\n'</code> in Postgres, <code>\n</code> in JS) and let the HTTP layer encode them.</p>
+  </div>
+  <p class="ar">مثال رسالة فعلية كما تظهر في واتساب:</p>
+  <div class="code">
+    <div class="bar"><span class="fname">WhatsApp</span><button data-copy>Copy</button></div>
+<pre><code>طلب حجز جديد - فضاء الشبكات
+رقم الطلب: FSN-1042
+الاسم: محمد العتيبي
+الجوال: 0501234567
+القسم: كاميرات المراقبة
+المدينة: الرياض
+ملاحظات: يفضل المعاينة صباحاً</code></pre>
+  </div>
+</section>
+
+<section id="checklist">
+  <h2><span class="num">9</span> Porting checklist</h2>
+  <p>In order. Each step is verifiable before the next.</p>
+  <ul class="check">
+    <li>TextMeBot account created, API key copied.</li>
+    <li>Sender number linked via <code>addphone.php?apikey=…</code>.</li>
+    <li>Browser smoke test (§3) delivered a message.</li>
+    <li>Picked a path: database trigger (§4) or app code (§5).</li>
+    <li>Key stored as a secret or in <code>private.whatsapp_settings</code> — never in client code.</li>
+    <li><code>.env</code> and any file holding the key are gitignored.</li>
+    <li>Message body built from real columns, every nullable one wrapped in <code>coalesce</code>.</li>
+    <li>Failure path cannot roll back or block the user's action.</li>
+    <li>Inserted a real test row end to end; message arrived.</li>
+    <li><code>whatsapp-check.sql</code> (§7) saved in the repo for the next person.</li>
+    <li>Public forms rate-limited.</li>
+    <li>Heartbeat or silence check in place.</li>
+  </ul>
+</section>
+
+<footer>
+  <p>Reference implementation: <code>supabase/whatsapp-notify.sql</code> and <code>supabase/whatsapp-check.sql</code> in FSN | فضاء الشبكات. Verify endpoint behaviour against <a href="https://textmebot.com">textmebot.com</a> before production — it is a third-party, unofficial service.</p>
+</footer>
+</main>
+</div>
+
+<script>
+document.querySelectorAll("[data-copy]").forEach(function (btn) {
+  btn.addEventListener("click", function () {
+    var code = btn.closest(".code").querySelector("code").innerText;
+    navigator.clipboard.writeText(code).then(function () {
+      var old = btn.textContent;
+      btn.textContent = "Copied";
+      btn.classList.add("ok");
+      setTimeout(function () { btn.textContent = old; btn.classList.remove("ok"); }, 1400);
+    });
+  });
+});
+</script>
+</body>
+</html>

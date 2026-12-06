@@ -3,7 +3,7 @@ import { AlertCircle, CheckCircle, CreditCard, Loader2, MessageCircle, XCircle }
 import { Navbar } from '../components/Navbar';
 import { Footer } from '../components/Footer';
 import { useContent, whatsappUrl } from '../content/ContentContext';
-import { PayProvider, PROVIDER_LABEL, PublicPayment, callTamara, formatSar } from '../lib/tamara';
+import { CARD_PAYMENTS, PayProvider, PROVIDER_LABEL, PublicPayment, callTamara, formatSar } from '../lib/tamara';
 import { normalizeSaudiPhone, SAUDI_PHONE_ERROR } from '../lib/phone';
 
 const openBooking = () => window.location.assign('/#booking');
@@ -118,7 +118,7 @@ export const PayPage: React.FC = () => {
       : result === 'cancel'
         ? 'ألغيت عملية الدفع. يمكنك المحاولة مرة أخرى متى شئت.'
         : result === 'failure' || payment.lastAttempt === 'declined'
-          ? 'لم تكتمل عملية الدفع عبر تمارا. يمكنك المحاولة مرة أخرى، أو الدفع بالبطاقة.'
+          ? `لم تكتمل عملية الدفع عبر تمارا. يمكنك المحاولة مرة أخرى${CARD_PAYMENTS ? '، أو الدفع بالبطاقة' : '، أو التواصل معنا لطريقة دفع أخرى'}.`
           : result === 'success'
             ? 'لم يصلنا تأكيد الدفع بعد. إذا أكملت الدفع فسيظهر التأكيد خلال دقائق، ولا داعي للدفع مرة أخرى.'
             : null;
@@ -132,7 +132,11 @@ export const PayPage: React.FC = () => {
           <p className="text-4xl font-black text-slate-900 dark:text-white mt-4" dir="rtl">
             {formatSar(payment.amount)}
           </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">ادفع بمدى أو البطاقة الائتمانية أو Apple Pay، أو قسّمها على دفعات عبر تمارا</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
+            {CARD_PAYMENTS
+              ? 'ادفع بمدى أو البطاقة الائتمانية أو Apple Pay، أو قسّمها على دفعات عبر تمارا'
+              : 'قسّمها على دفعات بدون فوائد عبر تمارا'}
+          </p>
         </div>
 
         {confirming && (
@@ -149,6 +153,7 @@ export const PayPage: React.FC = () => {
         )}
 
         <div className="space-y-3">
+          {CARD_PAYMENTS && (
           <button
             type="button"
             onClick={() => pay('tuwaiqpay')}
@@ -158,6 +163,7 @@ export const PayPage: React.FC = () => {
             {redirecting === 'tuwaiqpay' ? <Loader2 className="w-5 h-5 animate-spin" /> : <CreditCard className="w-5 h-5" />}
             <span>{redirecting === 'tuwaiqpay' ? 'جاري تحويلك لصفحة الدفع...' : 'ادفع بمدى أو البطاقة أو Apple Pay'}</span>
           </button>
+          )}
           <button
             type="button"
             onClick={() => pay('tamara')}
@@ -241,7 +247,7 @@ const PayForm: React.FC<{ params: URLSearchParams }> = ({ params }) => {
   const [amount, setAmount] = useState(params.get('amount') ?? '');
   const [ref, setRef] = useState(params.get('ref') ?? '');
   const [note, setNote] = useState(params.get('note') ?? '');
-  const [provider, setProvider] = useState<PayProvider>('tuwaiqpay');
+  const [provider, setProvider] = useState<PayProvider>(CARD_PAYMENTS ? 'tuwaiqpay' : 'tamara');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -280,7 +286,9 @@ const PayForm: React.FC<{ params: URLSearchParams }> = ({ params }) => {
         </div>
         <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">الدفع الإلكتروني</h1>
         <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-          ادفع قيمة خدمتك بمدى أو البطاقة أو Apple Pay، أو قسّمها على دفعات عبر تمارا
+          {CARD_PAYMENTS
+            ? 'ادفع قيمة خدمتك بمدى أو البطاقة أو Apple Pay، أو قسّمها على دفعات عبر تمارا'
+            : 'ادفع قيمة خدمتك وقسّمها على دفعات بدون فوائد عبر تمارا'}
         </p>
       </div>
 
@@ -318,6 +326,7 @@ const PayForm: React.FC<{ params: URLSearchParams }> = ({ params }) => {
         </Label>
       </div>
 
+      {CARD_PAYMENTS && (
       <fieldset>
         <legend className="block text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 mb-1.5">طريقة الدفع</legend>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -345,6 +354,7 @@ const PayForm: React.FC<{ params: URLSearchParams }> = ({ params }) => {
           ))}
         </div>
       </fieldset>
+      )}
 
       {error && (
         <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 text-red-700 dark:text-red-300 text-xs flex items-start gap-2">

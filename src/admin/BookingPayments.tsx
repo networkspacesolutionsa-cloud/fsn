@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Check, Copy, CreditCard, Link2, MessageCircle, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { Payment, PROVIDER_LABEL, callTamara, formatSar } from '../lib/tamara';
+import { CARD_PAYMENTS, Payment, PROVIDER_LABEL, callTamara, formatSar } from '../lib/tamara';
 import { Button } from './ui';
 
 const STATUS: Record<Payment['status'], { label: string; className: string }> = {
@@ -51,7 +51,7 @@ export const BookingPayments: React.FC<Props> = ({ booking, payments, onChange }
     const text = `مرحبًا ${booking.name}،
 شكرًا لاختيارك فضاء الشبكات.${booking.ref ? `\nرقم الطلب: ${booking.ref}` : ''}
 المبلغ: ${formatSar(Number(p.amount))} (${p.description})
-يمكنك الدفع بمدى أو البطاقة أو Apple Pay، أو تقسيمه على دفعات بدون فوائد عبر تمارا، من هذا الرابط:
+${CARD_PAYMENTS ? 'يمكنك الدفع بمدى أو البطاقة أو Apple Pay، أو تقسيمه على دفعات بدون فوائد عبر تمارا، من هذا الرابط:' : 'يمكنك الدفع وتقسيمه على دفعات بدون فوائد عبر تمارا من هذا الرابط:'}
 ${payUrl(p)}`;
     window.open(`https://wa.me/${booking.phone.replace(/\D/g, '')}?text=${encodeURIComponent(text)}`, '_blank');
   };

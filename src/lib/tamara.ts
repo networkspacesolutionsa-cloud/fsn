@@ -20,6 +20,12 @@ export interface Payment {
 /** tamara: instalments · tuwaiqpay: mada, Visa, Mastercard, Amex, Apple Pay */
 export type PayProvider = 'tamara' | 'tuwaiqpay';
 
+/**
+ * Card payments (TuwaiqPay) are offered only when VITE_TUWAIQPAY_ENABLED=true at build time
+ * (.env.production). Keep it off until TuwaiqPay has enabled the account for API integration.
+ */
+export const CARD_PAYMENTS = import.meta.env.VITE_TUWAIQPAY_ENABLED === 'true';
+
 export const PROVIDER_LABEL: Record<PayProvider, string> = {
   tamara: 'تمارا',
   tuwaiqpay: 'البطاقة (طويق باي)',

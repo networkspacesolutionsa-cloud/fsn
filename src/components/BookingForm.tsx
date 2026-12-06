@@ -5,7 +5,7 @@ import { useContent, whatsappUrl } from '../content/ContentContext';
 import { supabase } from '../lib/supabase';
 import { normalizeSaudiPhone, formatSaudiPhone, SAUDI_PHONE_ERROR } from '../lib/phone';
 import { onlinePriceOf } from '../content/pricing';
-import { PayProvider, callTamara, formatSar } from '../lib/tamara';
+import { CARD_PAYMENTS, PayProvider, callTamara, formatSar } from '../lib/tamara';
 
 interface BookingFormProps {
   initialService?: string;
@@ -516,7 +516,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({ initialService = '', i
                     <legend className="block text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 mb-1.5 text-right">
                       طريقة الدفع
                     </legend>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className={`grid grid-cols-1 ${CARD_PAYMENTS ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-3`}>
                       {([
                         {
                           value: 'later',
@@ -533,7 +533,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({ initialService = '', i
                           title: `قسّمها عبر تمارا (${formatSar(onlinePrice)})`,
                           note: 'على دفعات بدون فوائد، وتنتقل لصفحة تمارا بعد إرسال الطلب.',
                         },
-                      ] as const).map((option) => (
+                      ] as const).filter((option) => CARD_PAYMENTS || option.value !== 'tuwaiqpay').map((option) => (
                         <label
                           key={String(option.value)}
                           className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition text-right ${
