@@ -3,15 +3,16 @@ import { TABBY_PAYMENTS } from '../lib/tamara';
 
 // Tabby's on-site messaging snippet ("4 payments of …, learn more") for a priced service.
 // Docs: https://docs.tabby.ai/pay-in-4-custom-integration/on-site-messaging
-// Shown only when Tabby payments are switched on (VITE_TABBY_ENABLED) and the public key and merchant
-// code are set: VITE_TABBY_PUBLIC_KEY (pk_..., safe in the browser; never the secret key) and
-// VITE_TABBY_MERCHANT_CODE.
+// Shown when Tabby payments are switched on (VITE_TABBY_ENABLED), or on its own with
+// VITE_TABBY_PROMO=true, and only if the public key and merchant code are set:
+// VITE_TABBY_PUBLIC_KEY (pk_..., safe in the browser; never the secret key) and VITE_TABBY_MERCHANT_CODE.
 
 const PUBLIC_KEY = import.meta.env.VITE_TABBY_PUBLIC_KEY ?? '';
 const MERCHANT_CODE = import.meta.env.VITE_TABBY_MERCHANT_CODE ?? '';
 const SCRIPT_URL = 'https://checkout.tabby.ai/tabby-promo.js';
 
-export const TABBY_PROMO_ON = TABBY_PAYMENTS && Boolean(PUBLIC_KEY && MERCHANT_CODE);
+export const TABBY_PROMO_ON =
+  (TABBY_PAYMENTS || import.meta.env.VITE_TABBY_PROMO === 'true') && Boolean(PUBLIC_KEY && MERCHANT_CODE);
 
 declare global {
   interface Window {
