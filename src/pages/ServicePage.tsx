@@ -129,7 +129,7 @@ export const ServicePage: React.FC<{ category: CategoryKey }> = ({ category: key
             </div>
             <div className={`grid grid-cols-1 ${category.items.length % 3 === 0 ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-4 sm:gap-6`}>
               {category.items.map((item) => (
-                <ServiceCard key={item.id} item={item} category={category} onSelect={selectService} headingLevel={3} />
+                <ServiceCard key={item.id} item={item} category={category} onSelect={selectService} headingLevel={3} tabbyPromo />
               ))}
             </div>
           </div>

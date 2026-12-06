@@ -5,6 +5,8 @@ import type { CategoryKey, ServiceCategory, ServiceItem } from '../content/types
 import { RichText } from './RichText';
 import { SHOW_SERVICE_EVENT, ShowServiceDetail } from './serviceNav';
 import { servicePath } from '../seo/pages';
+import { TabbyPromo } from './TabbyPromo';
+import { onlinePriceOf } from '../content/pricing';
 
 interface ServicesSectionProps {
   onSelectService: (serviceName: string, category: string) => void;
@@ -27,8 +29,11 @@ export const ServiceCard: React.FC<{
   highlighted?: boolean;
   /** h4 under the home page's category headings, h3 on a service page */
   headingLevel?: 3 | 4;
-}> = ({ item, category, onSelect, highlighted = false, headingLevel = 4 }) => {
+  /** Service pages: Tabby's instalments snippet for services with a fixed price */
+  tabbyPromo?: boolean;
+}> = ({ item, category, onSelect, highlighted = false, headingLevel = 4, tabbyPromo = false }) => {
   const Heading = headingLevel === 3 ? 'h3' : 'h4';
+  const price = tabbyPromo ? onlinePriceOf(item) : null;
   return (
     <div
       id={`service-${item.id}`}
@@ -75,6 +80,7 @@ export const ServiceCard: React.FC<{
           </div>
         )}
       </div>
+      {price !== null && <TabbyPromo id={item.id} price={price} className="mb-3" />}
       <button
         type="button"
         onClick={() => onSelect(item.title, category.name)}
