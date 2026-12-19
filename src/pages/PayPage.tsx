@@ -5,6 +5,7 @@ import { Footer } from '../components/Footer';
 import { useContent, whatsappUrl } from '../content/ContentContext';
 import {
   CARD_PAYMENTS,
+  cardPaymentsFor,
   PayProvider,
   PaymentError,
   PROVIDER_LABEL,
@@ -12,6 +13,7 @@ import {
   TABBY_CANCELLED,
   TABBY_PAYMENTS,
   callTamara,
+  cardRangeHint,
   formatSar,
   tabbyRejection,
 } from '../lib/tamara';
@@ -143,6 +145,7 @@ export const PayPage: React.FC = () => {
       />
     );
   } else {
+    const cardOk = cardPaymentsFor(payment.amount);
     const notice = confirming
       ? null
       : tabbyRejectedAtStart
@@ -154,7 +157,7 @@ export const PayPage: React.FC = () => {
             : result === 'cancel'
         ? 'ألغيت عملية الدفع. يمكنك المحاولة مرة أخرى متى شئت.'
         : result === 'failure' || payment.lastAttempt === 'declined'
-          ? `لم تكتمل عملية الدفع عبر تمارا. يمكنك المحاولة مرة أخرى${CARD_PAYMENTS ? '، أو الدفع بالبطاقة' : '، أو التواصل معنا لطريقة دفع أخرى'}.`
+          ? `لم تكتمل عملية الدفع عبر تمارا. يمكنك المحاولة مرة أخرى${cardOk ? '، أو الدفع بالبطاقة' : '، أو التواصل معنا لطريقة دفع أخرى'}.`
           : result === 'success'
             ? 'لم يصلنا تأكيد الدفع بعد. إذا أكملت الدفع فسيظهر التأكيد خلال دقائق، ولا داعي للدفع مرة أخرى.'
             : null;
@@ -169,7 +172,7 @@ export const PayPage: React.FC = () => {
             {formatSar(payment.amount)}
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
-            {CARD_PAYMENTS
+            {cardOk
               ? 'ادفع بمدى أو البطاقة الائتمانية أو Apple Pay، أو قسّمها على دفعات عبر تمارا'
               : 'قسّمها على دفعات بدون فوائد عبر تمارا'}
           </p>
@@ -189,7 +192,7 @@ export const PayPage: React.FC = () => {
         )}
 
         <div className="space-y-3">
-          {CARD_PAYMENTS && (
+          {cardOk && (
           <button
             type="button"
             onClick={() => pay('tuwaiqpay')}
@@ -298,8 +301,9 @@ const ERRORS: Record<string, string> = {
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-const PROVIDER_OPTIONS: { value: PayProvider; title: string; note: string }[] = [
-  ...(CARD_PAYMENTS
+/** TuwaiqPay only takes 5–20,000 ريال, so the card option appears once the amount is in range */
+const providerOptions = (amount: number): { value: PayProvider; title: string; note: string }[] => [
+  ...(cardPaymentsFor(amount)
     ? [{ value: 'tuwaiqpay' as const, title: 'مدى / البطاقة / Apple Pay', note: 'ادفع المبلغ كاملًا بأمان عبر طويق باي.' }]
     : []),
   { value: 'tamara', title: 'قسّمها عبر تمارا', note: 'على دفعات بدون فوائد.' },
@@ -333,6 +337,10 @@ const PayForm: React.FC<{ params: URLSearchParams }> = ({ params }) => {
 
   const value = Number(amount.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(',', '.'));
   const valid = Number.isFinite(value) && value >= 1 && value <= 100000;
+  const options = providerOptions(value);
+  const cardHint = cardRangeHint(value);
+  // The amount can move out of TuwaiqPay's range after the customer picked the card
+  const chosen: PayProvider = options.some((o) => o.value === provider) ? provider : 'tamara';
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -340,7 +348,7 @@ const PayForm: React.FC<{ params: URLSearchParams }> = ({ params }) => {
     if (!name.trim()) return setError(ERRORS.bad_name);
     if (!normalizeSaudiPhone(phone)) return setError(ERRORS.bad_phone);
     if (!valid) return setError(ERRORS.bad_amount);
-    if (provider === 'tabby' && !EMAIL.test(email.trim())) return setError(ERRORS.bad_email);
+    if (chosen === 'tabby' && !EMAIL.test(email.trim())) return setError(ERRORS.bad_email);
     setLoading(true);
     try {
       const { url } = await callTamara<{ url: string }>({
@@ -350,8 +358,8 @@ const PayForm: React.FC<{ params: URLSearchParams }> = ({ params }) => {
         amount: Math.round(value * 100) / 100,
         ref: ref.trim(),
         note: note.trim(),
-        provider,
-        ...(provider === 'tabby' ? { email: email.trim() } : {}),
+        provider: chosen,
+        ...(chosen === 'tabby' ? { email: email.trim() } : {}),
       });
       window.location.href = url;
     } catch (err) {
@@ -413,15 +421,15 @@ const PayForm: React.FC<{ params: URLSearchParams }> = ({ params }) => {
         </Label>
       </div>
 
-      {PROVIDER_OPTIONS.length > 1 && (
+      {options.length > 1 && (
       <fieldset>
         <legend className="block text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 mb-1.5">طريقة الدفع</legend>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {PROVIDER_OPTIONS.map((option) => (
+          {options.map((option) => (
             <label
               key={option.value}
               className={`flex items-start gap-2 p-3 rounded-xl border cursor-pointer transition ${
-                provider === option.value
+                chosen === option.value
                   ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/40 ring-2 ring-blue-600/20'
                   : 'border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/60'
               }`}
@@ -429,7 +437,7 @@ const PayForm: React.FC<{ params: URLSearchParams }> = ({ params }) => {
               <input
                 type="radio"
                 name="provider"
-                checked={provider === option.value}
+                checked={chosen === option.value}
                 onChange={() => setProvider(option.value)}
                 className="mt-1 accent-blue-600"
               />
@@ -440,10 +448,11 @@ const PayForm: React.FC<{ params: URLSearchParams }> = ({ params }) => {
             </label>
           ))}
         </div>
+        {cardHint && <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">{cardHint}</p>}
       </fieldset>
       )}
 
-      {provider === 'tabby' && (
+      {chosen === 'tabby' && (
         <Label text="البريد الإلكتروني" required hint="تطلبه تابي لإتمام الدفع">
           <input type="email" dir="ltr" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" className={inputClass} />
         </Label>

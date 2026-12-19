@@ -26,6 +26,22 @@ export type PayProvider = 'tamara' | 'tuwaiqpay' | 'tabby';
  */
 export const CARD_PAYMENTS = import.meta.env.VITE_TUWAIQPAY_ENABLED === 'true';
 
+/** TuwaiqPay refuses a bill outside this range ("يجب أن يكون مبلغ الفاتورة بين 5 ريال سعودي و20,000 ريال سعودي") */
+export const TUWAIQPAY_MIN = 5;
+export const TUWAIQPAY_MAX = 20000;
+
+/** Card payments are offered only when they are switched on AND the amount is one TuwaiqPay accepts */
+export const cardPaymentsFor = (amount: number) =>
+  CARD_PAYMENTS && Number.isFinite(amount) && amount >= TUWAIQPAY_MIN && amount <= TUWAIQPAY_MAX;
+
+/** Why the card option is missing for this amount, for the customer. null when it is offered. */
+export const cardRangeHint = (amount: number) => {
+  if (!CARD_PAYMENTS || !Number.isFinite(amount) || amount <= 0 || cardPaymentsFor(amount)) return null;
+  return amount < TUWAIQPAY_MIN
+    ? `الدفع بالبطاقة متاح للمبالغ من ${TUWAIQPAY_MIN} ريال فأكثر.`
+    : `الدفع بالبطاقة متاح للمبالغ حتى ${TUWAIQPAY_MAX.toLocaleString('ar-SA-u-nu-latn')} ريال. تواصل معنا عبر واتساب لمبلغ أكبر.`;
+};
+
 /**
  * Tabby is offered only when VITE_TABBY_ENABLED=true at build time. Keep it off on the live site
  * while the edge functions use Tabby's test (sandbox) keys: those only accept Tabby's test customers.

@@ -16,6 +16,10 @@ const env = (name: string) => {
 
 const apiUrl = () => (Deno.env.get('TUWAIQPAY_API_URL') || 'https://onboarding-prod.tuwaiqpay.com.sa').replace(/\/+$/, '');
 
+/** TuwaiqPay refuses a bill outside this range; mirrored in src/lib/tamara.ts for the website */
+export const TUWAIQPAY_MIN = 5;
+export const TUWAIQPAY_MAX = 20000;
+
 export class TuwaiqPayError extends Error {
   constructor(message: string, readonly status: number, readonly body: unknown) {
     super(message);
@@ -86,6 +90,12 @@ const riyadhTime = (value?: string) => {
  * use it, otherwise a new bill. Every bill is stored so the webhook can find its payment.
  */
 export const startTuwaiqPayCheckout = async (db: SupabaseClient, payment: Payment) => {
+  const amount = Number(payment.amount);
+  if (!(amount >= TUWAIQPAY_MIN && amount <= TUWAIQPAY_MAX)) {
+    // The website hides the card option outside this range; a stale page or a direct call can still ask
+    throw new TuwaiqPayError(`TuwaiqPay takes ${TUWAIQPAY_MIN}–${TUWAIQPAY_MAX} SAR, not ${amount}`, 400, null);
+  }
+
   const { data: last } = await db
     .from('tuwaiqpay_bills')
     .select('link, expires_at, amount')

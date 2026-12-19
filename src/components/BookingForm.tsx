@@ -5,7 +5,7 @@ import { useContent, whatsappUrl } from '../content/ContentContext';
 import { supabase } from '../lib/supabase';
 import { normalizeSaudiPhone, formatSaudiPhone, SAUDI_PHONE_ERROR } from '../lib/phone';
 import { onlinePriceOf } from '../content/pricing';
-import { CARD_PAYMENTS, PayProvider, PaymentError, TABBY_PAYMENTS, callTamara, formatSar, tabbyRejection } from '../lib/tamara';
+import { cardPaymentsFor, PayProvider, PaymentError, TABBY_PAYMENTS, callTamara, formatSar, tabbyRejection } from '../lib/tamara';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -537,7 +537,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({ initialService = '', i
                     <legend className="block text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 mb-1.5 text-right">
                       طريقة الدفع
                     </legend>
-                    <div className={`grid grid-cols-1 ${1 + 1 + Number(CARD_PAYMENTS) + Number(TABBY_PAYMENTS) >= 4 ? 'sm:grid-cols-2' : CARD_PAYMENTS || TABBY_PAYMENTS ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-3`}>
+                    <div className={`grid grid-cols-1 ${1 + 1 + Number(cardPaymentsFor(onlinePrice)) + Number(TABBY_PAYMENTS) >= 4 ? 'sm:grid-cols-2' : cardPaymentsFor(onlinePrice) || TABBY_PAYMENTS ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-3`}>
                       {([
                         {
                           value: 'later',
@@ -560,7 +560,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({ initialService = '', i
                           note: `4 دفعات بقيمة ${formatSar(Math.round(((onlinePrice * 1.015) / 4) * 100) / 100)} شهريًا أو حتى 12 شهرًا.`,
                         },
                       ] as const)
-                        .filter((option) => (option.value !== 'tuwaiqpay' || CARD_PAYMENTS) && (option.value !== 'tabby' || TABBY_PAYMENTS))
+                        .filter((option) => (option.value !== 'tuwaiqpay' || cardPaymentsFor(onlinePrice)) && (option.value !== 'tabby' || TABBY_PAYMENTS))
                         .map((option) => (
                         <label
                           key={String(option.value)}
